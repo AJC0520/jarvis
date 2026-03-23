@@ -4,6 +4,7 @@ import pyaudio
 import wave
 import tempfile
 import os
+import asyncio
 from kokoro_onnx import Kokoro
 import sounddevice as sd
 
@@ -16,7 +17,7 @@ kokoro = Kokoro(os.path.join(BASE_DIR, "voices", "kokoro-v1.0.onnx"), os.path.jo
 
 SYSTEM_PROMPT = """You are JARVIS, a helpful AI assistant. 
 Keep responses short and conversational — you are speaking out loud, not writing.
-No bullet points, no markdown, just natural speech. Use "SIR" when speaking to me."""
+No bullet points, no markdown, just natural speech. Use "Sir" when speaking to me."""
 
 whisper_model = whisper.load_model("base")
 conversation = [{"role": "system", "content": SYSTEM_PROMPT}]
@@ -55,16 +56,17 @@ def ask_ollama(user_input):
     conversation.append({"role": "assistant", "content": reply})
     return reply
 
-def speak(text):
+async def speak(text):
     print(f"🤖 JARVIS: {text}")
-    samples, sample_rate = kokoro.create(
+    stream = kokoro.create_stream(
         text,
         voice="bm_george",
         speed=1.0,
-        lang="en-us"
+        lang="en-us",
     )
-    sd.play(samples, sample_rate)
-    sd.wait()
+    async for samples, sample_rate in stream:
+        sd.play(samples, sample_rate)
+        sd.wait()
 
 # Main loop
 print("JARVIS is ready. Press Enter to speak, Ctrl+C to quit.")
@@ -76,4 +78,4 @@ while True:
     if not text:
         continue
     reply = ask_ollama(text)
-    speak(reply)
+    asyncio.run(speak(reply))
