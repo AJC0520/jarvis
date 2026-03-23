@@ -1,0 +1,82 @@
+import whisper
+import pyaudio
+import wave
+import tempfile
+import os
+import asyncio
+import struct
+import math
+from kokoro_onnx import Kokoro
+import sounddevice as sd
+
+SAMPLE_RATE = 16000
+SILENCE_THRESHOLD = 350
+SILENCE_DURATION = 1.5
+
+BASE_DIR = os.path.dirname(__file__)
+kokoro = Kokoro(os.path.join(BASE_DIR, "voices", "kokoro-v1.0.onnx"), os.path.join(BASE_DIR, "voices", "voices-v1.0.bin"))
+whisper_model = whisper.load_model("base")
+
+
+def rms(data):
+    samples = struct.unpack(f"<{len(data)//2}h", data)
+    return math.sqrt(sum(s * s for s in samples) / len(samples))
+
+
+def record_audio():
+    print("🎤 Listening... (speak, then pause to finish)")
+    chunk = 1024
+    p = pyaudio.PyAudio()
+    stream = p.open(format=pyaudio.paInt16, channels=1,
+                    rate=SAMPLE_RATE, input=True,
+                    frames_per_buffer=chunk)
+    frames = []
+    silent_chunks = 0
+    silence_limit = int(SILENCE_DURATION * SAMPLE_RATE / chunk)
+    started = False
+
+    while True:
+        data = stream.read(chunk)
+        frames.append(data)
+        level = rms(data)
+        print(f"\r  Noise level: {level:.0f} (threshold: {SILENCE_THRESHOLD})", end="", flush=True)
+
+        if level >= SILENCE_THRESHOLD:
+            started = True
+            silent_chunks = 0
+        elif started:
+            silent_chunks += 1
+            if silent_chunks >= silence_limit:
+                break
+
+    stream.stop_stream()
+    stream.close()
+    p.terminate()
+
+    tmp = tempfile.NamedTemporaryFile(suffix=".wav", delete=False)
+    wf = wave.open(tmp.name, 'wb')
+    wf.setnchannels(1)
+    wf.setsampwidth(p.get_sample_size(pyaudio.paInt16))
+    wf.setframerate(SAMPLE_RATE)
+    wf.writeframes(b''.join(frames))
+    wf.close()
+    return tmp.name
+
+
+def transcribe(audio_path):
+    result = whisper_model.transcribe(audio_path)
+    os.unlink(audio_path)
+    return result["text"].strip()
+
+
+async def speak(text):
+    print(f"🤖 JARVIS: {text}")
+    stream = kokoro.create_stream(
+        text,
+        voice="bm_george",
+        speed=1.0,
+        lang="en-us",
+    )
+    async for samples, sample_rate in stream:
+        sd.play(samples, sample_rate)
+        sd.wait()

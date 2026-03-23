@@ -104,58 +104,93 @@ def needs_lights(text):
     lower = text.lower()
     return any(kw in lower for kw in LIGHT_KEYWORDS)
 
+def pick_lights(text, light_names):
+    """Ask the LLM which lights the user is referring to."""
+    prompt = f"""The user said: "{text}"
+Available lights: {light_names}
+Which lights is the user referring to? Reply with ONLY the light names from the list, comma-separated. If they mean all lights, reply with "all"."""
+    response = ollama.chat(model=OLLAMA_MODEL, messages=[{"role": "user", "content": prompt}])
+    reply = response["message"]["content"].strip().lower()
+    print(f"💡 LLM picked: {reply}")
+    if "all" in reply:
+        return light_names
+    return [name for name in light_names if name.lower() in reply]
+
+def parse_light_command(text, light_names):
+    """Ask the LLM to parse the full command into structured actions."""
+    colors = list(HUE_COLORS.keys())
+    prompt = f"""The user said: "{text}"
+Available lights: {light_names}
+Available colors: {colors}
+
+IMPORTANT: Only perform EXACTLY what the user asked for. Do NOT add extra actions for lights the user did not mention. If the user says "turn off the sofa light", only turn off that one light. Do not touch any other lights.
+
+Parse this into a JSON list of actions. Each action has:
+- "light": exact light name from the list (or "all" ONLY if the user said all lights)
+- "action": one of "on", "off", "dim", "bright", "color", "brightness"
+- "value": color name or brightness percentage (only if applicable, otherwise "")
+
+Reply with ONLY the JSON array, nothing else. Example:
+[{{"light": "gulv sofa", "action": "off", "value": ""}}]"""
+    response = ollama.chat(model=OLLAMA_MODEL, messages=[{"role": "user", "content": prompt}])
+    reply = response["message"]["content"].strip()
+    import json, re
+    match = re.search(r'\[.*\]', reply, re.DOTALL)
+    if match:
+        raw = match.group()
+        # Fix common LLM JSON issues: single quotes, trailing commas
+        raw = raw.replace("'", '"')
+        raw = re.sub(r',\s*([}\]])', r'\1', raw)
+        try:
+            return json.loads(raw)
+        except json.JSONDecodeError:
+            print(f"⚠️ Failed to parse LLM response: {raw}")
+    return []
+
 def handle_lights(text):
-    lower = text.lower()
     lights = hue.get_light_objects('name')
     light_names = list(lights.keys())
     print(f"💡 Available lights: {light_names}")
 
-    # Find which light to target (or all)
-    target_lights = []
-    for name in light_names:
-        if name.lower() in lower:
-            target_lights.append(name)
-    if not target_lights:
-        target_lights = light_names  # default to all
-
+    actions = parse_light_command(text, light_names)
+    print(f"💡 Actions: {actions}")
     result_parts = []
 
-    for name in target_lights:
-        light = lights[name]
+    for act in actions:
+        target = act.get("light", "all")
+        action = act.get("action", "")
+        value = act.get("value", "")
 
-        if "turn off" in lower or "switch off" in lower or "off" in lower:
-            light.on = False
-            result_parts.append(f"Turned off {name}")
-        elif "turn on" in lower or "switch on" in lower or "on" in lower:
-            light.on = True
-            result_parts.append(f"Turned on {name}")
+        targets = light_names if target == "all" else [n for n in light_names if n.lower() == target.lower()]
 
-        # Brightness
-        if "dim" in lower:
-            light.on = True
-            light.brightness = 64
-            result_parts.append(f"Dimmed {name}")
-        elif "bright" in lower or "full" in lower:
-            light.on = True
-            light.brightness = 254
-            result_parts.append(f"Set {name} to full brightness")
-        elif "%" in lower:
-            import re
-            match = re.search(r'(\d+)\s*%', lower)
-            if match:
-                pct = min(100, max(0, int(match.group(1))))
+        for name in targets:
+            light = lights[name]
+
+            if action == "off":
+                light.on = False
+                result_parts.append(f"Turned off {name}")
+            elif action == "on":
+                light.on = True
+                result_parts.append(f"Turned on {name}")
+            elif action == "dim":
+                light.on = True
+                light.brightness = 64
+                result_parts.append(f"Dimmed {name}")
+            elif action == "bright":
+                light.on = True
+                light.brightness = 254
+                result_parts.append(f"Set {name} to full brightness")
+            elif action == "brightness":
+                pct = min(100, max(0, int(value)))
                 light.on = True
                 light.brightness = int(pct * 254 / 100)
                 result_parts.append(f"Set {name} to {pct}%")
-
-        # Color
-        for color, (hue_val, sat) in HUE_COLORS.items():
-            if color in lower:
+            elif action == "color" and value in HUE_COLORS:
+                hue_val, sat = HUE_COLORS[value]
                 light.on = True
                 light.hue = hue_val
                 light.saturation = sat
-                result_parts.append(f"Set {name} to {color}")
-                break
+                result_parts.append(f"Set {name} to {value}")
 
     action = "; ".join(result_parts) if result_parts else "No action taken"
     print(f"💡 {action}")
