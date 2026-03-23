@@ -2,7 +2,7 @@ from datetime import datetime
 from ddgs import DDGS
 
 SEARCH_KEYWORDS = ["search", "look up", "google", "what is", "who is", "when is", "where is",
-                    "latest", "current", "today", "news", "weather", "price", "how much",
+                    "latest", "current", "today", "news", "price", "how much",
                     "what happened", "tell me about", "find out", "what are"]
 
 TIME_KEYWORDS = ["time", "date", "what day", "what month", "what year", "clock"]

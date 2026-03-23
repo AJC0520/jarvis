@@ -22,9 +22,16 @@ When web search results are provided, use them to give an informed, up-to-date a
 conversation = [{"role": "system", "content": SYSTEM_PROMPT}]
 
 
+WEATHER_KEYWORDS = ["weather", "temperature", "forecast", "how cold", "how warm", "rain"]
+
 def is_greeting(text):
     lower = text.lower()
     return any(kw in lower for kw in GREETING_KEYWORDS)
+
+
+def needs_weather(text):
+    lower = text.lower()
+    return any(kw in lower for kw in WEATHER_KEYWORDS)
 
 
 def ask_ollama(user_input):
@@ -32,6 +39,9 @@ def ask_ollama(user_input):
         weather = get_weather()
         now = get_current_time()
         user_input = f"{user_input}\n\n[{now}. {weather}. Give a brief morning greeting with the weather and time.]"
+    elif needs_weather(user_input):
+        weather = get_weather()
+        user_input = f"{user_input}\n\n[{weather}]"
     elif needs_lights(user_input):
         action = handle_lights(user_input)
         user_input = f"{user_input}\n\n[Light action performed: {action}. Confirm briefly what you did.]"
