@@ -8,6 +8,9 @@ load_dotenv()
 from audio import record_audio, transcribe, speak
 from lights import needs_lights, handle_lights
 from search import needs_search, needs_time, web_search, get_current_time
+from weather import get_weather
+
+GREETING_KEYWORDS = ["good morning", "morning jarvis", "wake up", "hello jarvis", "hey jarvis"]
 
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "fotiecodes/jarvis")
 
@@ -19,8 +22,17 @@ When web search results are provided, use them to give an informed, up-to-date a
 conversation = [{"role": "system", "content": SYSTEM_PROMPT}]
 
 
+def is_greeting(text):
+    lower = text.lower()
+    return any(kw in lower for kw in GREETING_KEYWORDS)
+
+
 def ask_ollama(user_input):
-    if needs_lights(user_input):
+    if is_greeting(user_input):
+        weather = get_weather()
+        now = get_current_time()
+        user_input = f"{user_input}\n\n[{now}. {weather}. Give a brief morning greeting with the weather and time.]"
+    elif needs_lights(user_input):
         action = handle_lights(user_input)
         user_input = f"{user_input}\n\n[Light action performed: {action}. Confirm briefly what you did.]"
     elif needs_search(user_input):
