@@ -1,4 +1,5 @@
 import os
+import json
 import asyncio
 import ollama
 from dotenv import load_dotenv
@@ -6,15 +7,13 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from jarvis.audio import record_audio, transcribe, speak
-from jarvis.plugins.lights import needs_lights, handle_lights
-from jarvis.plugins.search import needs_search, needs_time, web_search, get_current_time, fetch_news
+from jarvis.plugins.lights import handle_lights
+from jarvis.plugins.search import web_search, get_current_time, fetch_news
 from jarvis.plugins.weather import get_weather
-from jarvis.plugins.calendar import needs_calendar, needs_add_event, get_events, add_event
-from jarvis.plugins.system import needs_system, get_system_status
+from jarvis.plugins.calendar import get_events, add_event
+from jarvis.plugins.system import get_system_status
 
 TEXT_MODE = True  # Set to True to type input, False to use voice
-
-GREETING_KEYWORDS = ["good morning", "morning jarvis", "wake up", "hello jarvis", "hey jarvis"]
 
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "fotiecodes/jarvis")
 
@@ -25,22 +24,39 @@ When web search results are provided, use them to give an informed, up-to-date a
 
 conversation = [{"role": "system", "content": SYSTEM_PROMPT}]
 
+INTENTS = {
+    "greeting": "A morning greeting or hello (e.g. good morning, hey jarvis, wake up)",
+    "weather": "Asking about weather, temperature, or forecast",
+    "lights": "Controlling lights, lamps, brightness, or colors (NOT flights)",
+    "calendar_read": "Checking schedule, calendar, agenda, or upcoming events",
+    "calendar_add": "Adding, creating, or scheduling a new event or meeting",
+    "system": "Asking about PC status, CPU, RAM, memory, or disk usage",
+    "time": "Asking what time or date it is",
+    "search": "Asking a general knowledge question or requesting a web search",
+    "chat": "General conversation that doesn't need any specific tool",
+}
 
-WEATHER_KEYWORDS = ["weather", "temperature", "forecast", "how cold", "how warm", "rain"]
 
-def is_greeting(text):
-    lower = text.lower()
-    return any(kw in lower for kw in GREETING_KEYWORDS)
+def classify_intent(text):
+    intent_list = "\n".join(f"- {key}: {desc}" for key, desc in INTENTS.items())
+    prompt = f"""Classify the user's intent. Reply with ONLY the intent name, nothing else.
 
+Intents:
+{intent_list}
 
-def needs_weather(text):
-    lower = text.lower()
-    return any(kw in lower for kw in WEATHER_KEYWORDS)
+User said: "{text}"
+
+Intent:"""
+    response = ollama.chat(model=OLLAMA_MODEL, messages=[{"role": "user", "content": prompt}])
+    intent = response["message"]["content"].strip().lower().replace('"', '').replace("'", "")
+    # Handle cases where the model returns extra text
+    for key in INTENTS:
+        if key in intent:
+            return key
+    return "chat"
 
 
 def _handle_add_event(text):
-    from jarvis.plugins.search import get_current_time
-    import json
     prompt = f"""The user said: "{text}"
 Current date and time: {get_current_time()}
 
@@ -62,32 +78,35 @@ Reply with ONLY the JSON, nothing else."""
         return "Failed to parse event details"
 
 
-def ask_ollama(user_input):
-    if is_greeting(user_input):
+def ask_ollama_with_intent(user_input, intent):
+    print(f"🧠 Intent: {intent}")
+
+    if intent == "greeting":
         weather = get_weather()
         now = get_current_time()
         user_input = f"{user_input}\n\n[{now}. {weather}. Give a brief morning greeting with the weather, day and date. End by asking if I'd like to hear the latest news.]"
-    elif needs_weather(user_input):
+    elif intent == "weather":
         weather = get_weather()
         user_input = f"{user_input}\n\n[{weather}]"
-    elif needs_add_event(user_input):
+    elif intent == "calendar_add":
         result = _handle_add_event(user_input)
         user_input = f"{user_input}\n\n[{result}. Confirm briefly what you added.]"
-    elif needs_calendar(user_input):
+    elif intent == "calendar_read":
         events = get_events(user_input)
         user_input = f"{user_input}\n\n[Here is the calendar. Read it out naturally as speech, no bullet points, no formatting.]\n{events}"
-    elif needs_lights(user_input):
+    elif intent == "lights":
         action = handle_lights(user_input)
         user_input = f"{user_input}\n\n[Light action performed: {action}. Confirm briefly what you did.]"
-    elif needs_system(user_input):
+    elif intent == "system":
         status = get_system_status()
         user_input = f"{user_input}\n\n[{status} Report this naturally as speech, no formatting.]"
-    elif needs_search(user_input):
+    elif intent == "search":
         search_results = web_search(user_input)
         if search_results:
             user_input = f"{user_input}\n\nUse the following web search results to give a specific, factual answer. Do not say 'check the website' — extract the answer from the results:\n{search_results}"
-    elif needs_time(user_input):
+    elif intent == "time":
         user_input = f"{user_input}\n\n[Current date and time: {get_current_time()}]"
+
     conversation.append({"role": "user", "content": user_input})
     response = ollama.chat(model=OLLAMA_MODEL, messages=conversation)
     reply = response["message"]["content"]
@@ -110,10 +129,11 @@ def main():
             print(f"🗣 You: {text}")
         if not text:
             continue
-        reply = ask_ollama(text)
+        intent = classify_intent(text)
+        reply = ask_ollama_with_intent(text, intent)
         asyncio.run(speak(reply))
 
-        if is_greeting(text):
+        if intent == "greeting":
             if TEXT_MODE:
                 answer = input("You: ").strip()
             else:

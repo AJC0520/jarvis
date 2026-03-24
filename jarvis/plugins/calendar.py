@@ -131,11 +131,11 @@ def add_event(summary, date_str, start_time, end_time=None):
         else:
             end_dt = start_dt + timedelta(hours=1)
 
-        tz = datetime.now().astimezone().tzinfo
+        tz = os.getenv("TIMEZONE", "Europe/Oslo")
         event = {
             "summary": summary,
-            "start": {"dateTime": start_dt.isoformat(), "timeZone": str(tz)},
-            "end": {"dateTime": end_dt.isoformat(), "timeZone": str(tz)},
+            "start": {"dateTime": start_dt.isoformat(), "timeZone": tz},
+            "end": {"dateTime": end_dt.isoformat(), "timeZone": tz},
         }
         created = service.events().insert(calendarId="primary", body=event).execute()
         return f"Added '{summary}' on {date_str} at {start_time}"
