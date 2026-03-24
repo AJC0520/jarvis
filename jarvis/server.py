@@ -9,7 +9,13 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from jarvis.main import classify_intent, ask_ollama_with_intent
+from jarvis.main import (
+    ask_ollama_with_intent,
+    should_offer_morning_brief,
+    is_explicit_greeting,
+    classify_intent_with_confidence,
+    add_to_conversation,
+)
 from jarvis.audio import speak, transcribe
 from jarvis.plugins.search import fetch_news
 from jarvis.plugins.system import get_system_status
@@ -27,6 +33,13 @@ async def root():
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
+def _intent_clarification_prompt():
+    return (
+        "I want to make sure I understood you correctly, Sir. "
+        "Do you want weather, calendar, lights, news, system status, vision, time, or a web search?"
+    )
+
+
 async def _transcribe_audio(audio_bytes):
     """Save audio bytes to a temp file and transcribe with Whisper."""
     tmp = tempfile.NamedTemporaryFile(suffix=".webm", delete=False)
@@ -39,7 +52,7 @@ async def _transcribe_audio(audio_bytes):
 async def _process_text(websocket, text, last_intent):
     """Classify intent, get response, speak, and return new last_intent."""
     # News follow-up after greeting
-    if last_intent == "greeting" and any(
+    if last_intent == "greeting_news_offer" and any(
         w in text.lower() for w in ["yes", "yeah", "sure", "please", "yep"]
     ):
         await websocket.send_json({"type": "processing", "active": True})
@@ -50,21 +63,21 @@ async def _process_text(websocket, text, last_intent):
             from jarvis.main import conversation, OLLAMA_MODEL
             import ollama as ollama_client
 
-            conversation.append({
-                "role": "user",
-                "content": (
+            add_to_conversation(
+                "user",
+                (
                     "[Here are today's news headlines. Read them out naturally "
                     "as speech, one sentence each, no bullet points, no asterisks, "
                     "no markdown, no formatting. Just speak them.]\n" + news
                 ),
-            })
+            )
             response = await asyncio.to_thread(
                 ollama_client.chat,
                 model=OLLAMA_MODEL,
                 messages=conversation,
             )
             news_reply = response["message"]["content"]
-            conversation.append({"role": "assistant", "content": news_reply})
+            add_to_conversation("assistant", news_reply)
 
             await websocket.send_json({
                 "type": "response",
@@ -87,7 +100,21 @@ async def _process_text(websocket, text, last_intent):
 
     await websocket.send_json({"type": "processing", "active": True})
 
-    intent = await asyncio.to_thread(classify_intent, text)
+    intent, confident = await asyncio.to_thread(classify_intent_with_confidence, text)
+    if not confident:
+        reply = _intent_clarification_prompt()
+        await websocket.send_json({"type": "intent", "intent": "chat"})
+        await websocket.send_json({
+            "type": "response",
+            "text": reply,
+            "intent": "chat",
+        })
+        await websocket.send_json({"type": "processing", "active": False})
+        add_to_conversation("user", text)
+        add_to_conversation("assistant", reply)
+        await speak(reply)
+        return "chat"
+
     await websocket.send_json({"type": "intent", "intent": intent})
 
     reply = await asyncio.to_thread(ask_ollama_with_intent, text, intent)
@@ -100,6 +127,8 @@ async def _process_text(websocket, text, last_intent):
     await websocket.send_json({"type": "processing", "active": False})
     await speak(reply)
 
+    if intent == "greeting" and is_explicit_greeting(text) and should_offer_morning_brief(text):
+        return "greeting_news_offer"
     return intent
 
 
