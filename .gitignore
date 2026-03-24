@@ -5,3 +5,4 @@ audio/
 credentials.json
 token.json
 voices/
+.claude/
