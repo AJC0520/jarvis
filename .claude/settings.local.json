@@ -5,7 +5,8 @@
       "Bash(curl -L -o voices.bin \"https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files/voices.bin\")",
       "Bash(source .venv/Scripts/activate)",
       "Bash(pip install:*)",
-      "Bash(python -c \":*)"
+      "Bash(python -c \":*)",
+      "Bash(c:/Users/Asgeir/Desktop/projects/JARVIS/.venv/Scripts/pip install:*)"
     ]
   }
 }

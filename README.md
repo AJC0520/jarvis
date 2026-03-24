@@ -85,3 +85,9 @@ In text mode, type your messages. In voice mode, speak and pause to finish.
 - "What's the weather like?" — Current weather
 - "What's on my calendar?" — Today's schedule
 - "Search for the latest on..." — Web search
+
+## Future Plans
+
+- [ ] **Fish.audio TTS** — Replace Kokoro with Fish.audio for a more realistic JARVIS voice
+- [ ] **Spotify control** — Play, pause, skip music by voice
+- [ ] **Web dashboard** — Browser-based UI for chat history, settings, and status monitoring
