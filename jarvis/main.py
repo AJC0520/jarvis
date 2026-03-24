@@ -37,21 +37,24 @@ INTENTS = {
 }
 
 
-def classify_intent(text):
-    intent_list = "\n".join(f"- {key}: {desc}" for key, desc in INTENTS.items())
-    prompt = f"""Classify the user's intent. Reply with ONLY the intent name, nothing else.
+INTENT_MODEL = os.getenv("INTENT_MODEL")
 
-Intents:
+def classify_intent(text):
+    intent_list = "\n".join(f"{key}: {desc}" for key, desc in INTENTS.items())
+    prompt = f"""You are an intent classifier. Output exactly one word from the list below. No explanation.
+
 {intent_list}
 
-User said: "{text}"
-
-Intent:"""
-    response = ollama.chat(model=OLLAMA_MODEL, messages=[{"role": "user", "content": prompt}])
-    intent = response["message"]["content"].strip().lower().replace('"', '').replace("'", "")
-    # Handle cases where the model returns extra text
+Input: "{text}"
+Output:"""
+    response = ollama.chat(model=INTENT_MODEL, messages=[
+        {"role": "system", "content": "You are a strict classifier. Reply with exactly one intent name. Nothing else."},
+        {"role": "user", "content": prompt},
+    ])
+    raw = response["message"]["content"].strip().lower().replace('"', '').replace("'", "")
+    print(f"🔍 Raw intent response: {raw}")
     for key in INTENTS:
-        if key in intent:
+        if key in raw:
             return key
     return "chat"
 
