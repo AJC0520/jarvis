@@ -31,4 +31,16 @@ def web_search(query, max_results=5):
 
 
 def get_current_time():
-    return datetime.now().strftime("%B %d, %Y %I:%M %p")
+    return datetime.now().strftime("%A, %B %d, %Y %I:%M %p")
+
+
+def fetch_news(max_results=5):
+    print("📰 Fetching latest news...")
+    try:
+        results = DDGS().news("world news", max_results=max_results)
+        formatted = "\n".join(f"- {r['title']}: {r['body']}" for r in results)
+        print(f"📰 News:\n{formatted}")
+        return formatted
+    except Exception as e:
+        print(f"⚠️ News fetch failed: {e}")
+        return ""
