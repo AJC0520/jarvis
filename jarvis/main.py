@@ -53,6 +53,9 @@ def ask_ollama(user_input):
     elif needs_calendar(user_input):
         events = get_todays_events()
         user_input = f"{user_input}\n\n[Here is today's calendar. Read it out naturally as speech, no bullet points, no formatting.]\n{events}"
+    elif needs_deals(user_input):
+        deals = search_deals(user_input)
+        user_input = f"{user_input}\n\n[Here are grocery deals from Norwegian stores. Read them out naturally as speech, mention the product, price, and store. No formatting.]\n{deals}"
     elif needs_system(user_input):
         status = get_system_status()
         user_input = f"{user_input}\n\n[{status} Report this naturally as speech, no formatting.]"
