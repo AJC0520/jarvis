@@ -8,7 +8,7 @@ OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "fotiecodes/jarvis")
 HUE_BRIDGE_IP = os.getenv("HUE_BRIDGE_IP")
 hue = Bridge(HUE_BRIDGE_IP)
 
-LIGHT_KEYWORDS = ["light", "lights", "lamp", "lamps", "bright", "dim", "turn on", "turn off"]
+LIGHT_KEYWORDS = [r"\blight\b", r"\blights\b", r"\blamp\b", r"\blamps\b", r"\bbright\b", r"\bdim\b", "turn on", "turn off"]
 
 HUE_COLORS = {
     "red": (0, 254), "green": (25500, 254), "blue": (46920, 254),
@@ -20,7 +20,7 @@ HUE_COLORS = {
 
 def needs_lights(text):
     lower = text.lower()
-    return any(kw in lower for kw in LIGHT_KEYWORDS)
+    return any(re.search(kw, lower) for kw in LIGHT_KEYWORDS)
 
 
 def parse_light_command(text, light_names):

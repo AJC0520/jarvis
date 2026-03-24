@@ -9,7 +9,7 @@ from jarvis.audio import record_audio, transcribe, speak
 from jarvis.plugins.lights import needs_lights, handle_lights
 from jarvis.plugins.search import needs_search, needs_time, web_search, get_current_time, fetch_news
 from jarvis.plugins.weather import get_weather
-from jarvis.plugins.calendar import needs_calendar, get_todays_events
+from jarvis.plugins.calendar import needs_calendar, needs_add_event, get_events, add_event
 from jarvis.plugins.system import needs_system, get_system_status
 
 TEXT_MODE = True  # Set to True to type input, False to use voice
@@ -38,6 +38,30 @@ def needs_weather(text):
     return any(kw in lower for kw in WEATHER_KEYWORDS)
 
 
+def _handle_add_event(text):
+    from jarvis.plugins.search import get_current_time
+    import json
+    prompt = f"""The user said: "{text}"
+Current date and time: {get_current_time()}
+
+Extract the event details and return ONLY a JSON object with:
+- "summary": the event title/name
+- "date": the date in YYYY-MM-DD format
+- "start_time": start time in HH:MM format (24h)
+- "end_time": end time in HH:MM format (24h), or null if not specified
+
+Example: {{"summary": "Meeting with Erik", "date": "2026-03-25", "start_time": "14:00", "end_time": "15:00"}}
+Reply with ONLY the JSON, nothing else."""
+    response = ollama.chat(model=OLLAMA_MODEL, messages=[{"role": "user", "content": prompt}])
+    reply = response["message"]["content"].strip()
+    try:
+        data = json.loads(reply)
+        return add_event(data["summary"], data["date"], data["start_time"], data.get("end_time"))
+    except Exception as e:
+        print(f"⚠️ Failed to parse event: {e}")
+        return "Failed to parse event details"
+
+
 def ask_ollama(user_input):
     if is_greeting(user_input):
         weather = get_weather()
@@ -46,12 +70,15 @@ def ask_ollama(user_input):
     elif needs_weather(user_input):
         weather = get_weather()
         user_input = f"{user_input}\n\n[{weather}]"
+    elif needs_add_event(user_input):
+        result = _handle_add_event(user_input)
+        user_input = f"{user_input}\n\n[{result}. Confirm briefly what you added.]"
+    elif needs_calendar(user_input):
+        events = get_events(user_input)
+        user_input = f"{user_input}\n\n[Here is the calendar. Read it out naturally as speech, no bullet points, no formatting.]\n{events}"
     elif needs_lights(user_input):
         action = handle_lights(user_input)
         user_input = f"{user_input}\n\n[Light action performed: {action}. Confirm briefly what you did.]"
-    elif needs_calendar(user_input):
-        events = get_todays_events()
-        user_input = f"{user_input}\n\n[Here is today's calendar. Read it out naturally as speech, no bullet points, no formatting.]\n{events}"
     elif needs_system(user_input):
         status = get_system_status()
         user_input = f"{user_input}\n\n[{status} Report this naturally as speech, no formatting.]"
