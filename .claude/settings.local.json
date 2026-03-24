@@ -6,7 +6,13 @@
       "Bash(source .venv/Scripts/activate)",
       "Bash(pip install:*)",
       "Bash(python -c \":*)",
-      "Bash(c:/Users/Asgeir/Desktop/projects/JARVIS/.venv/Scripts/pip install:*)"
+      "Bash(c:/Users/Asgeir/Desktop/projects/JARVIS/.venv/Scripts/pip install:*)",
+      "Bash(mkdir -p c:/Users/Asgeir/Desktop/projects/JARVIS/voices)",
+      "Bash(curl -L -o kokoro-v1.0.onnx \"https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx\")",
+      "Bash(curl -L -o voices-v1.0.bin \"https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin\")",
+      "Bash(curl -k -L -o kokoro-v1.0.onnx \"https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx\")",
+      "Bash(curl -k -L -o voices-v1.0.bin \"https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin\")",
+      "Bash(.venv/Scripts/pip install:*)"
     ]
   }
 }

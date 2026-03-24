@@ -12,6 +12,7 @@ from jarvis.plugins.search import web_search, get_current_time, fetch_news
 from jarvis.plugins.weather import get_weather
 from jarvis.plugins.calendar import get_events, add_event
 from jarvis.plugins.system import get_system_status
+from jarvis.plugins.vision import see
 
 TEXT_MODE = True  # Set to True to type input, False to use voice
 
@@ -30,6 +31,7 @@ INTENTS = {
     "lights": "Controlling lights, lamps, brightness, or colors (NOT flights)",
     "calendar_read": "Checking schedule, calendar, agenda, or upcoming events",
     "calendar_add": "Adding, creating, or scheduling a new event or meeting",
+    "vision": "Asking to look at, see, identify, or recognize something via webcam/camera, asking what i am holding",
     "system": "Asking about PC status, CPU, RAM, memory, or disk usage",
     "time": "Asking what time or date it is",
     "search": "Asking a general knowledge question or requesting a web search",
@@ -53,6 +55,14 @@ Output:"""
     ])
     raw = response["message"]["content"].strip().lower().replace('"', '').replace("'", "")
     print(f"🔍 Raw intent response: {raw}")
+
+    aliases = {
+        "camera": "vision", "webcam": "vision", "see": "vision",
+        "look": "vision", "identify": "vision", "recognize": "vision",
+    }
+    for alias, intent in aliases.items():
+        if alias in raw:
+            return intent
     for key in INTENTS:
         if key in raw:
             return key
@@ -103,6 +113,9 @@ def ask_ollama_with_intent(user_input, intent):
     elif intent == "system":
         status = get_system_status()
         user_input = f"{user_input}\n\n[{status} Report this naturally as speech, no formatting.]"
+    elif intent == "vision":
+        description = see(user_input)
+        user_input = f"{user_input}\n\n[The webcam captured an image. Here is what was seen: {description}. Describe it naturally as speech.]"
     elif intent == "search":
         search_results = web_search(user_input)
         if search_results:
