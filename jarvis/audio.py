@@ -13,8 +13,8 @@ SAMPLE_RATE = 16000
 SILENCE_THRESHOLD = 350
 SILENCE_DURATION = 1.5
 
-BASE_DIR = os.path.dirname(__file__)
-kokoro = Kokoro(os.path.join(BASE_DIR, "voices", "kokoro-v1.0.onnx"), os.path.join(BASE_DIR, "voices", "voices-v1.0.bin"))
+VOICES_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "voices")
+kokoro = Kokoro(os.path.join(VOICES_DIR, "kokoro-v1.0.onnx"), os.path.join(VOICES_DIR, "voices-v1.0.bin"))
 whisper_model = whisper.load_model("base")
 
 

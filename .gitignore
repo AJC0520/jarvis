@@ -4,3 +4,4 @@ __pycache__/
 audio/
 credentials.json
 token.json
+voices/

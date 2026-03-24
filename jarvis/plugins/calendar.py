@@ -6,8 +6,9 @@ from google.auth.transport.requests import Request
 from googleapiclient.discovery import build
 
 SCOPES = ["https://www.googleapis.com/auth/calendar.readonly"]
-CREDENTIALS_FILE = os.path.join(os.path.dirname(__file__), "credentials.json")
-TOKEN_FILE = os.path.join(os.path.dirname(__file__), "token.json")
+ROOT_DIR = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
+CREDENTIALS_FILE = os.path.join(ROOT_DIR, "credentials.json")
+TOKEN_FILE = os.path.join(ROOT_DIR, "token.json")
 
 CALENDAR_KEYWORDS = ["calendar", "schedule", "plan for today", "agenda", "meetings",
                       "appointments", "what do i have", "what's on", "my day"]

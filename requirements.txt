@@ -1,0 +1,12 @@
+ollama
+python-dotenv
+requests
+openai-whisper
+PyAudio
+kokoro-onnx
+sounddevice
+phue
+ddgs
+google-api-python-client
+google-auth-httplib2
+google-auth-oauthlib

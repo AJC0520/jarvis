@@ -5,11 +5,11 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from audio import record_audio, transcribe, speak
-from lights import needs_lights, handle_lights
-from search import needs_search, needs_time, web_search, get_current_time, fetch_news
-from weather import get_weather
-from calendar_utils import needs_calendar, get_todays_events
+from jarvis.audio import record_audio, transcribe, speak
+from jarvis.plugins.lights import needs_lights, handle_lights
+from jarvis.plugins.search import needs_search, needs_time, web_search, get_current_time, fetch_news
+from jarvis.plugins.weather import get_weather
+from jarvis.plugins.calendar import needs_calendar, get_todays_events
 
 TEXT_MODE = True  # Set to True to type input, False to use voice
 
@@ -64,36 +64,40 @@ def ask_ollama(user_input):
     return reply
 
 
-# Main loop
-if TEXT_MODE:
-    print("JARVIS is ready. Type your message, Ctrl+C to quit.")
-else:
-    print("JARVIS is ready. Speak at any time, Ctrl+C to quit.")
-
-while True:
+def main():
     if TEXT_MODE:
-        text = input("You: ").strip()
+        print("JARVIS is ready. Type your message, Ctrl+C to quit.")
     else:
-        audio = record_audio()
-        text = transcribe(audio)
-        print(f"🗣 You: {text}")
-    if not text:
-        continue
-    reply = ask_ollama(text)
-    asyncio.run(speak(reply))
+        print("JARVIS is ready. Speak at any time, Ctrl+C to quit.")
 
-    if is_greeting(text):
+    while True:
         if TEXT_MODE:
-            answer = input("You: ").strip()
+            text = input("You: ").strip()
         else:
             audio = record_audio()
-            answer = transcribe(audio)
-            print(f"🗣 You: {answer}")
-        if answer and any(w in answer.lower() for w in ["yes", "yeah", "sure", "please", "yep"]):
-            news = fetch_news()
-            if news:
-                conversation.append({"role": "user", "content": f"[Here are today's news headlines. Read them out naturally as speech, one sentence each, no bullet points, no asterisks, no markdown, no formatting. Just speak them.]\n{news}"})
-                response = ollama.chat(model=OLLAMA_MODEL, messages=conversation)
-                news_reply = response["message"]["content"]
-                conversation.append({"role": "assistant", "content": news_reply})
-                asyncio.run(speak(news_reply))
+            text = transcribe(audio)
+            print(f"🗣 You: {text}")
+        if not text:
+            continue
+        reply = ask_ollama(text)
+        asyncio.run(speak(reply))
+
+        if is_greeting(text):
+            if TEXT_MODE:
+                answer = input("You: ").strip()
+            else:
+                audio = record_audio()
+                answer = transcribe(audio)
+                print(f"🗣 You: {answer}")
+            if answer and any(w in answer.lower() for w in ["yes", "yeah", "sure", "please", "yep"]):
+                news = fetch_news()
+                if news:
+                    conversation.append({"role": "user", "content": f"[Here are today's news headlines. Read them out naturally as speech, one sentence each, no bullet points, no asterisks, no markdown, no formatting. Just speak them.]\n{news}"})
+                    response = ollama.chat(model=OLLAMA_MODEL, messages=conversation)
+                    news_reply = response["message"]["content"]
+                    conversation.append({"role": "assistant", "content": news_reply})
+                    asyncio.run(speak(news_reply))
+
+
+if __name__ == "__main__":
+    main()
