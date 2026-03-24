@@ -2,21 +2,23 @@ import os
 import json
 import asyncio
 import re
-from datetime import datetime
+import threading
+from datetime import datetime, timedelta
 import ollama
 from dotenv import load_dotenv
 
 load_dotenv()
 
-from jarvis.audio import record_audio, transcribe, speak
+from jarvis.audio import record_audio, transcribe, speak, stop_speaking, is_speaking
+from jarvis.plugin_registry import PLUGIN_REGISTRY
 from jarvis.plugins.lights import handle_lights
 from jarvis.plugins.search import web_search, get_current_time, fetch_news
 from jarvis.plugins.weather import get_weather
-from jarvis.plugins.calendar import get_events, add_event
+from jarvis.plugins.calendar import get_events, add_event, get_events_data
 from jarvis.plugins.system import get_system_status
 from jarvis.plugins.vision import see
 
-TEXT_MODE = True  # Set to True to type input, False to use voice
+TEXT_MODE = False  # Set to True to type input, False to use voice
 
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "fotiecodes/jarvis")
 
@@ -32,6 +34,7 @@ INTENTS = {
     "greeting": "A greeting or hello directed at Jarvis (e.g. hello jarvis, hey jarvis, good morning)",
     "weather": "Asking about weather, temperature, or forecast",
     "news": "Asking for latest headlines, current news, or today's news",
+    "travel_plan": "Planning when to leave for airport or a travel connection based on event timing",
     "lights": "Controlling lights, lamps, brightness, or colors (NOT flights)",
     "calendar_read": "Checking schedule, calendar, agenda, or upcoming events",
     "calendar_add": "Adding, creating, or scheduling a new event or meeting",
@@ -44,6 +47,23 @@ INTENTS = {
 
 
 INTENT_MODEL = os.getenv("INTENT_MODEL")
+WAKE_WORD = os.getenv("WAKE_WORD", "jarvis").strip().lower()
+
+
+def _contains_wake_word(text):
+    return bool(re.search(rf"\b{re.escape(WAKE_WORD)}\b", text.lower()))
+
+
+def _strip_wake_word(text):
+    stripped = re.sub(rf"\b{re.escape(WAKE_WORD)}\b", "", text, flags=re.IGNORECASE)
+    stripped = re.sub(r"\s+", " ", stripped).strip(" ,.-")
+    return stripped.strip()
+
+
+def _start_speaking_background(reply):
+    thread = threading.Thread(target=lambda: asyncio.run(speak(reply)), daemon=True)
+    thread.start()
+    return thread
 
 
 def _trim_conversation_history():
@@ -127,14 +147,124 @@ def _quick_intent_check(text):
         return "vision"
     if re.search(r"\b(time|date|what day|what month|what year|clock)\b", lower):
         return "time"
+    if re.search(r"\b(leave|when should i leave|what time should i leave|get to airport|airport)\b", lower) and re.search(r"\b(flight|plane|airport)\b", lower):
+        return "travel_plan"
 
     return None
+
+
+def _parse_iso_datetime(value):
+    if not value or "T" not in value:
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except Exception:
+        return None
+
+
+def _extract_flight_event(events):
+    keywords = ["flight", "plane", "airport", "departure"]
+    timed = []
+
+    for event in events:
+        if event.get("all_day"):
+            continue
+
+        summary = event.get("summary", "")
+        location = event.get("location", "")
+        description = event.get("description", "")
+        combined = f"{summary} {location} {description}".lower()
+
+        if any(k in combined for k in keywords):
+            parsed_start = _parse_iso_datetime(event.get("start"))
+            if parsed_start:
+                timed.append((parsed_start, event))
+
+    if not timed:
+        return None, None
+
+    timed.sort(key=lambda x: x[0])
+    return timed[0]
+
+
+def _extract_times_from_text(text):
+    matches = re.findall(r"\b([01]?\d|2[0-3])[:.]([0-5]\d)\b", text)
+    times = []
+    seen = set()
+    for hour, minute in matches:
+        hhmm = f"{int(hour):02d}:{minute}"
+        if hhmm in seen:
+            continue
+        seen.add(hhmm)
+        times.append(hhmm)
+    return times
+
+
+def _find_best_departure_time(candidate_times, target_dt):
+    if not candidate_times:
+        return None
+
+    target_minutes = target_dt.hour * 60 + target_dt.minute
+    parsed = []
+    for hhmm in candidate_times:
+        h, m = hhmm.split(":")
+        parsed.append((int(h) * 60 + int(m), hhmm))
+
+    before = [t for t in parsed if t[0] <= target_minutes]
+    if before:
+        before.sort(key=lambda x: x[0], reverse=True)
+        return before[0][1]
+
+    parsed.sort(key=lambda x: x[0])
+    return parsed[0][1]
+
+
+def _handle_travel_plan(user_input):
+    calendar_data = get_events_data(user_input)
+    if calendar_data.get("error"):
+        return "Sorry Sir, I could not read your calendar right now, so I cannot plan the departure yet."
+
+    events = calendar_data.get("events", [])
+    flight_start, flight_event = _extract_flight_event(events)
+    if not flight_event or not flight_start:
+        return "I could not find a timed flight in your calendar for that period, Sir. Tell me the flight time and I will plan your departure."
+
+    target_airport_arrival = flight_start - timedelta(hours=2)
+    date_phrase = target_airport_arrival.strftime("%Y-%m-%d")
+    time_phrase = target_airport_arrival.strftime("%H:%M")
+    flight_time = flight_start.strftime("%H:%M")
+
+    train_query = f"train Trondheim to Trondheim Airport {date_phrase} around {time_phrase}"
+    search_results = web_search(train_query, max_results=8)
+
+    if not search_results:
+        return (
+            f"I found your flight '{flight_event.get('summary', 'Flight')}' at {flight_time}, Sir. "
+            f"You should aim to be at the airport around {time_phrase}. "
+            f"I could not verify train departures right now, so please check Vy or Entur for the latest times."
+        )
+
+    candidate_times = _extract_times_from_text(search_results)
+    suggested_departure = _find_best_departure_time(candidate_times, target_airport_arrival)
+
+    if not suggested_departure:
+        return (
+            f"I found your flight '{flight_event.get('summary', 'Flight')}' at {flight_time}, Sir. "
+            f"You should aim to be at the airport around {time_phrase}. "
+            f"I searched for trains from Trondheim but could not verify an exact departure from the results."
+        )
+
+    return (
+        f"I found your flight '{flight_event.get('summary', 'Flight')}' at {flight_time}, Sir. "
+        f"To arrive around {time_phrase}, a good target train departure is about {suggested_departure} from Trondheim. "
+        f"Please verify the exact platform and live schedule before you leave."
+    )
 
 
 def _intent_clarification_prompt(text):
     return (
         "I want to make sure I understood you correctly, Sir. "
-        "Do you want weather, calendar, lights, news, system status, vision, time, or a web search?"
+        "Do you want weather, calendar, lights, news, system status, vision, time, travel planning, or a web search?"
     )
 
 
@@ -153,6 +283,9 @@ def _intent_from_clarification_reply(text):
         "vision": "vision",
         "camera": "vision",
         "time": "time",
+        "travel": "travel_plan",
+        "travel planning": "travel_plan",
+        "airport": "travel_plan",
         "web search": "search",
         "search": "search",
     }
@@ -167,6 +300,10 @@ def classify_intent_with_confidence(text):
     quick_intent = _quick_intent_check(text)
     if quick_intent:
         return quick_intent, True
+
+    registry_intent = PLUGIN_REGISTRY.resolve_intent(text)
+    if registry_intent:
+        return registry_intent, True
 
     intent_list = "\n".join(f"{key}: {desc}" for key, desc in INTENTS.items())
     prompt = f"""You are an intent classifier. Output exactly one word from the list below. No explanation.
@@ -210,7 +347,14 @@ Output:"""
         return found[0], True
 
     if len(found) > 1:
+        registry_intent = PLUGIN_REGISTRY.resolve_intent(text)
+        if registry_intent:
+            return registry_intent, True
         return "chat", False
+
+    registry_intent = PLUGIN_REGISTRY.resolve_intent(text)
+    if registry_intent:
+        return registry_intent, True
 
     return "chat", False
 
@@ -239,6 +383,114 @@ Reply with ONLY the JSON, nothing else."""
     except Exception as e:
         print(f"⚠️ Failed to parse event: {e}")
         return "Failed to parse event details"
+
+
+def _tool_weather(_user_input):
+    weather = get_weather()
+    if not weather:
+        return {"status": "error", "message": "Sorry Sir, I could not fetch weather right now."}
+    return {"status": "success", "facts": {"weather": weather}}
+
+
+def _tool_news(_user_input):
+    news = fetch_news()
+    if not news:
+        return {"status": "error", "message": "Sorry Sir, I could not fetch the latest news right now."}
+    return {"status": "success", "facts": {"headlines": news}}
+
+
+def _tool_search(user_input):
+    results = web_search(user_input)
+    if not results:
+        return {"status": "error", "message": "I could not verify that with web search right now, Sir."}
+    return {"status": "success", "facts": {"query": user_input, "results": results}}
+
+
+def _tool_system(_user_input):
+    status = get_system_status()
+    if not status:
+        return {"status": "error", "message": "Sorry Sir, I could not read system status right now."}
+    return {"status": "success", "facts": {"system_status": status}}
+
+
+def _tool_vision(user_input):
+    description = see(user_input)
+    if not description:
+        return {"status": "error", "message": "Sorry Sir, I could not capture or analyze the camera image."}
+    return {"status": "success", "facts": {"vision_description": description}}
+
+
+def _tool_time(_user_input):
+    return {"status": "success", "facts": {"current_time": get_current_time()}}
+
+
+def _tool_lights(user_input):
+    action = handle_lights(user_input)
+    if not action or action == "No action taken":
+        return {"status": "error", "message": "I could not safely apply that light command, Sir."}
+    return {"status": "success", "direct_reply": f"{action}."}
+
+
+def _tool_calendar_read(user_input):
+    events = get_events(user_input)
+    if not events:
+        return {"status": "error", "message": "Sorry Sir, I could not read your calendar right now."}
+    if events.startswith("No events scheduled"):
+        return {"status": "success", "direct_reply": events}
+    return {"status": "success", "direct_reply": f"Here is your schedule: {events}"}
+
+
+def _tool_calendar_add(user_input):
+    result = _handle_add_event(user_input)
+    if not result or result.startswith("Failed"):
+        return {"status": "error", "message": "I could not add that event, Sir. Please repeat with date and time."}
+    return {"status": "success", "direct_reply": result}
+
+
+TOOL_REGISTRY = {
+    "weather": _tool_weather,
+    "news": _tool_news,
+    "search": _tool_search,
+    "system": _tool_system,
+    "vision": _tool_vision,
+    "time": _tool_time,
+    "lights": _tool_lights,
+    "calendar_read": _tool_calendar_read,
+    "calendar_add": _tool_calendar_add,
+}
+
+
+def _run_tool_intent(intent, user_input):
+    handler = TOOL_REGISTRY.get(intent)
+    if not handler:
+        return None
+    try:
+        return handler(user_input)
+    except Exception as e:
+        print(f"⚠️ Tool '{intent}' failed: {e}")
+        return {"status": "error", "message": f"I could not complete {intent} right now, Sir."}
+
+
+def _grounded_response(intent, user_input, facts):
+    facts_json = json.dumps(facts, ensure_ascii=True)
+    grounded_system = (
+        "You are JARVIS. Respond naturally in short speech. "
+        "Use ONLY the verified facts provided. "
+        "Do not invent details. If facts are insufficient, say you could not verify. "
+        "No bullet points, no markdown."
+    )
+    grounded_user = (
+        f"Intent: {intent}\n"
+        f"User request: {user_input}\n"
+        f"Verified facts JSON: {facts_json}\n"
+        "Answer the request using only these facts."
+    )
+    response = ollama.chat(model=OLLAMA_MODEL, messages=[
+        {"role": "system", "content": grounded_system},
+        {"role": "user", "content": grounded_user},
+    ])
+    reply = response["message"]["content"].strip()
+    return _strip_leading_salutation(reply)
 
 
 def ask_ollama_with_intent(user_input, intent):
@@ -270,54 +522,27 @@ def ask_ollama_with_intent(user_input, intent):
         add_to_conversation("user", user_input)
         add_to_conversation("assistant", reply)
         return reply
-    elif intent == "weather":
-        weather = get_weather()
-        user_input = f"{user_input}\n\n[{weather}]"
-    elif intent == "news":
-        news = fetch_news()
-        if news:
-            user_input = (
-                f"{user_input}\n\n"
-                f"[Here are today's news headlines. Read them out naturally as speech, one sentence each, "
-                f"no bullet points, no asterisks, no markdown, no formatting. Just speak them.]\n{news}"
-            )
+    elif intent == "travel_plan":
+        reply = _handle_travel_plan(user_input)
+        add_to_conversation("user", user_input)
+        add_to_conversation("assistant", reply)
+        return reply
+    elif intent in TOOL_REGISTRY:
+        tool_result = _run_tool_intent(intent, user_input)
+        if not tool_result or tool_result.get("status") != "success":
+            reply = (tool_result or {}).get("message", "I could not verify that right now, Sir.")
+            add_to_conversation("user", user_input)
+            add_to_conversation("assistant", reply)
+            return reply
+
+        if "direct_reply" in tool_result:
+            reply = tool_result["direct_reply"]
         else:
-            user_input = (
-                f"{user_input}\n\n"
-                f"[News fetch failed. Apologize briefly and ask me to try again in a moment.]"
-            )
-    elif intent == "calendar_add":
-        result = _handle_add_event(user_input)
-        user_input = f"{user_input}\n\n[{result}. Confirm briefly what you added.]"
-    elif intent == "calendar_read":
-        events = get_events(user_input)
-        if not events:
-            reply = "Sorry Sir, I could not read your calendar right now. Please try again."
-        elif events.startswith("No events scheduled"):
-            reply = f"{events}"
-        else:
-            reply = f"Here is your schedule: {events}"
+            reply = _grounded_response(intent, user_input, tool_result.get("facts", {}))
 
         add_to_conversation("user", user_input)
         add_to_conversation("assistant", reply)
         return reply
-    elif intent == "lights":
-        action = handle_lights(user_input)
-        user_input = f"{user_input}\n\n[Lighting result: {action}. If this is a status report, answer the question directly. If an action was performed, confirm briefly what you changed.]"
-    elif intent == "system":
-        status = get_system_status()
-        user_input = f"{user_input}\n\n[{status} Report this naturally as speech, no formatting.]"
-    elif intent == "vision":
-        description = see(user_input)
-        user_input = f"{user_input}\n\n[The webcam captured an image. Here is what was seen: {description}. Describe it naturally as speech.]"
-    elif intent == "search":
-        search_results = web_search(user_input)
-        if search_results:
-            user_input = f"{user_input}\n\nUse the following web search results to give a specific, factual answer. Do not say 'check the website' — extract the answer from the results:\n{search_results}"
-        else:
-            user_input = f"{user_input}\n\n[Web search did not return results. Say you could not verify the answer and ask for a narrower query.]"
-    elif intent == "time":
-        user_input = f"{user_input}\n\n[Current date and time: {get_current_time()}]"
 
     add_to_conversation("user", user_input)
     response = ollama.chat(model=OLLAMA_MODEL, messages=conversation)
@@ -338,6 +563,7 @@ def main():
         print("JARVIS is ready. Speak at any time, Ctrl+C to quit.")
 
     pending_query = None
+    speech_thread = None
 
     while True:
         if TEXT_MODE:
@@ -346,6 +572,22 @@ def main():
             audio = record_audio()
             text = transcribe(audio)
             print(f"🗣 You: {text}")
+
+            if not text:
+                continue
+
+            # Wake-word gate in voice mode.
+            if _contains_wake_word(text):
+                if is_speaking():
+                    stop_speaking()
+                    print("🛑 Speech interrupted. Listening...")
+                text = _strip_wake_word(text)
+                if not text:
+                    continue
+            else:
+                # Ignore accidental transcripts until user addresses Jarvis.
+                continue
+
         if not text:
             continue
 
@@ -353,7 +595,7 @@ def main():
             chosen_intent = _intent_from_clarification_reply(text)
             if chosen_intent:
                 reply = ask_ollama_with_intent(pending_query, chosen_intent)
-                asyncio.run(speak(reply))
+                speech_thread = _start_speaking_background(reply)
                 if chosen_intent == "greeting" and should_offer_morning_brief(pending_query):
                     pending_query = None
                 else:
@@ -365,11 +607,11 @@ def main():
             reply = _intent_clarification_prompt(text)
             add_to_conversation("user", text)
             add_to_conversation("assistant", reply)
-            asyncio.run(speak(reply))
+            speech_thread = _start_speaking_background(reply)
             pending_query = text
             continue
         reply = ask_ollama_with_intent(text, intent)
-        asyncio.run(speak(reply))
+        speech_thread = _start_speaking_background(reply)
 
         if intent == "greeting" and should_offer_morning_brief(text):
             if TEXT_MODE:
@@ -385,7 +627,7 @@ def main():
                     response = ollama.chat(model=OLLAMA_MODEL, messages=conversation)
                     news_reply = response["message"]["content"]
                     add_to_conversation("assistant", news_reply)
-                    asyncio.run(speak(news_reply))
+                    speech_thread = _start_speaking_background(news_reply)
 
 
 if __name__ == "__main__":

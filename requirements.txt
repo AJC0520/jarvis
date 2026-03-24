@@ -14,3 +14,4 @@ psutil
 opencv-python
 fastapi
 uvicorn
+playsound==1.2.2

@@ -1055,6 +1055,7 @@
         let mediaRecorder = null;
         let audioChunks = [];
         let isRecording = false;
+        let spaceHeld = false;
         let audioContext = null;
         let analyserNode = null;
         let micSourceNode = null;
@@ -1123,6 +1124,45 @@
                 stopRecording();
             } else {
                 await startRecording();
+            }
+        });
+
+        window.addEventListener('keydown', async (e) => {
+            if (e.code !== 'Space') return;
+
+            // Do not hijack typing in text fields.
+            const target = e.target;
+            const isTypingField =
+                target instanceof HTMLInputElement ||
+                target instanceof HTMLTextAreaElement ||
+                (target && target.isContentEditable);
+            if (isTypingField) return;
+
+            e.preventDefault();
+            if (spaceHeld) return;
+            spaceHeld = true;
+
+            if (!isRecording) {
+                await startRecording();
+            }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            if (e.code !== 'Space') return;
+            if (!spaceHeld) return;
+
+            spaceHeld = false;
+            if (isRecording) {
+                stopRecording();
+            }
+        });
+
+        // Safety: stop recording if the page loses focus while holding space.
+        window.addEventListener('blur', () => {
+            if (!spaceHeld && !isRecording) return;
+            spaceHeld = false;
+            if (isRecording) {
+                stopRecording();
             }
         });
 

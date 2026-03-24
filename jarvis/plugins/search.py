@@ -6,6 +6,32 @@ SEARCH_KEYWORDS = ["search", "look up", "google", "what is", "who is", "when is"
                     "what happened", "tell me about", "find out", "what are"]
 
 TIME_KEYWORDS = ["time", "date", "what day", "what month", "what year", "clock"]
+NEWS_KEYWORDS = ["news", "headlines", "latest news"]
+
+TRIGGER_PHRASES = tuple(dict.fromkeys(SEARCH_KEYWORDS + TIME_KEYWORDS + NEWS_KEYWORDS))
+CAPABILITY_TAGS = ("read_only",)
+PRIORITY = 50
+
+
+def trigger_phrases():
+    return TRIGGER_PHRASES
+
+
+def capability_tags():
+    return CAPABILITY_TAGS
+
+
+def priority():
+    return PRIORITY
+
+
+def can_handle(text):
+    lower = text.lower()
+    return (
+        any(kw in lower for kw in SEARCH_KEYWORDS)
+        or any(kw in lower for kw in TIME_KEYWORDS)
+        or any(kw in lower for kw in NEWS_KEYWORDS)
+    )
 
 
 def needs_search(text):

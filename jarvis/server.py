@@ -36,7 +36,7 @@ app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 def _intent_clarification_prompt():
     return (
         "I want to make sure I understood you correctly, Sir. "
-        "Do you want weather, calendar, lights, news, system status, vision, time, or a web search?"
+        "Do you want weather, calendar, lights, news, system status, vision, time, travel planning, or a web search?"
     )
 
 

@@ -24,6 +24,45 @@ TOMORROW_KEYWORDS = ["tomorrow"]
 DAY_NAMES = {"monday": 0, "tuesday": 1, "wednesday": 2, "thursday": 3,
              "friday": 4, "saturday": 5, "sunday": 6}
 
+TRIGGER_PHRASES_READ = tuple(CALENDAR_KEYWORDS)
+TRIGGER_PHRASES_ADD = tuple(ADD_EVENT_KEYWORDS)
+CAPABILITY_TAGS_READ = ("read_only",)
+CAPABILITY_TAGS_ADD = ("side_effect",)
+PRIORITY_READ = 88
+PRIORITY_ADD = 96
+
+
+def trigger_phrases_read():
+    return TRIGGER_PHRASES_READ
+
+
+def trigger_phrases_add():
+    return TRIGGER_PHRASES_ADD
+
+
+def capability_tags_read():
+    return CAPABILITY_TAGS_READ
+
+
+def capability_tags_add():
+    return CAPABILITY_TAGS_ADD
+
+
+def priority_read():
+    return PRIORITY_READ
+
+
+def priority_add():
+    return PRIORITY_ADD
+
+
+def can_handle_read(text):
+    return needs_calendar(text)
+
+
+def can_handle_add(text):
+    return needs_add_event(text)
+
 
 def needs_calendar(text):
     lower = text.lower()
@@ -78,8 +117,52 @@ def _get_date_range(text):
 
 
 def get_events(text="today"):
+    data = get_events_data(text)
+    label = data["label"]
+
+    if data["error"]:
+        return ""
+
+    events = data["events"]
+    if not events:
+        return f"No events scheduled for {label}."
+
+    lines = []
+    current_date = None
+    for event in events:
+        event_start = event["start"]
+        summary = event.get("summary", "No title")
+
+        if event.get("all_day"):
+            dt = datetime.fromisoformat(event_start)
+            date_str = dt.strftime("%A %B %d")
+            if date_str != current_date:
+                current_date = date_str
+                lines.append(f"\n{date_str}:")
+            lines.append(f"  All day - {summary}")
+            continue
+
+        parsed = datetime.fromisoformat(event_start.replace("Z", "+00:00"))
+        date_str = parsed.strftime("%A %B %d")
+        time_str = parsed.strftime("%I:%M %p")
+        if date_str != current_date:
+            current_date = date_str
+            lines.append(f"\n{date_str}:")
+        lines.append(f"  {time_str} - {summary}")
+
+    return "\n".join(lines)
+
+
+def get_events_data(text="today"):
     start, end, label = _get_date_range(text)
     print(f"📅 Fetching calendar for {label}...")
+
+    payload = {
+        "label": label,
+        "events": [],
+        "error": None,
+    }
+
     try:
         service = _get_calendar_service()
         result = service.events().list(
@@ -90,34 +173,27 @@ def get_events(text="today"):
             orderBy="startTime",
         ).execute()
 
-        events = result.get("items", [])
-        if not events:
-            return f"No events scheduled for {label}."
+        items = result.get("items", [])
+        for event in items:
+            start_raw = event.get("start", {}).get("dateTime", event.get("start", {}).get("date"))
+            end_raw = event.get("end", {}).get("dateTime", event.get("end", {}).get("date"))
+            if not start_raw:
+                continue
 
-        lines = []
-        current_date = None
-        for event in events:
-            event_start = event["start"].get("dateTime", event["start"].get("date"))
-            summary = event.get("summary", "No title")
-            if "T" in event_start:
-                dt = datetime.fromisoformat(event_start)
-                date_str = dt.strftime("%A %B %d")
-                time_str = dt.strftime("%I:%M %p")
-                if date_str != current_date:
-                    current_date = date_str
-                    lines.append(f"\n{date_str}:")
-                lines.append(f"  {time_str} - {summary}")
-            else:
-                dt = datetime.fromisoformat(event_start)
-                date_str = dt.strftime("%A %B %d")
-                if date_str != current_date:
-                    current_date = date_str
-                    lines.append(f"\n{date_str}:")
-                lines.append(f"  All day - {summary}")
-        return "\n".join(lines)
+            payload["events"].append({
+                "summary": event.get("summary", "No title"),
+                "start": start_raw,
+                "end": end_raw,
+                "all_day": "T" not in start_raw,
+                "location": event.get("location", ""),
+                "description": event.get("description", ""),
+            })
+
     except Exception as e:
         print(f"⚠️ Calendar fetch failed: {e}")
-        return ""
+        payload["error"] = str(e)
+
+    return payload
 
 
 def add_event(summary, date_str, start_time, end_time=None):

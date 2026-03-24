@@ -7,6 +7,38 @@ import ollama
 VISION_MODEL = os.getenv("VISION_MODEL", "llava")
 WEBCAM_INDEX = int(os.getenv("WEBCAM_INDEX", "0"))
 
+VISION_KEYWORDS = [
+    "camera",
+    "webcam",
+    "look at",
+    "what do you see",
+    "what am i holding",
+    "identify",
+    "recognize",
+    "see",
+]
+
+TRIGGER_PHRASES = tuple(VISION_KEYWORDS)
+CAPABILITY_TAGS = ("read_only",)
+PRIORITY = 80
+
+
+def trigger_phrases():
+    return TRIGGER_PHRASES
+
+
+def capability_tags():
+    return CAPABILITY_TAGS
+
+
+def priority():
+    return PRIORITY
+
+
+def can_handle(text):
+    lower = text.lower()
+    return any(keyword in lower for keyword in VISION_KEYWORDS)
+
 
 def capture_frame():
     cap = cv2.VideoCapture(WEBCAM_INDEX)

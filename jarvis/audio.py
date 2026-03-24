@@ -4,6 +4,7 @@ import wave
 import tempfile
 import os
 import asyncio
+import threading
 import struct
 import math
 from kokoro_onnx import Kokoro
@@ -16,6 +17,8 @@ SILENCE_DURATION = 1.5
 VOICES_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "voices")
 kokoro = Kokoro(os.path.join(VOICES_DIR, "kokoro-v1.0.onnx"), os.path.join(VOICES_DIR, "voices-v1.0.bin"))
 whisper_model = whisper.load_model("base")
+_speech_cancel_event = threading.Event()
+_speech_active_event = threading.Event()
 
 
 def rms(data):
@@ -71,12 +74,31 @@ def transcribe(audio_path):
 
 async def speak(text):
     print(f"🤖 JARVIS: {text}")
+    _speech_cancel_event.clear()
+    _speech_active_event.set()
     stream = kokoro.create_stream(
         text,
         voice="bm_george",
         speed=1.0,
         lang="en-us",
     )
-    async for samples, sample_rate in stream:
-        sd.play(samples, sample_rate)
-        sd.wait()
+    try:
+        async for samples, sample_rate in stream:
+            if _speech_cancel_event.is_set():
+                break
+            sd.play(samples, sample_rate)
+            sd.wait()
+            if _speech_cancel_event.is_set():
+                break
+    finally:
+        sd.stop()
+        _speech_active_event.clear()
+
+
+def stop_speaking():
+    _speech_cancel_event.set()
+    sd.stop()
+
+
+def is_speaking():
+    return _speech_active_event.is_set()
