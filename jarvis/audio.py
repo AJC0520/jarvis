@@ -11,14 +11,15 @@ from kokoro_onnx import Kokoro
 import sounddevice as sd
 
 SAMPLE_RATE = 16000
-SILENCE_THRESHOLD = 350
+SILENCE_THRESHOLD = 10
 SILENCE_DURATION = 1.5
 
 VOICES_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "voices")
 kokoro = Kokoro(os.path.join(VOICES_DIR, "kokoro-v1.0.onnx"), os.path.join(VOICES_DIR, "voices-v1.0.bin"))
 whisper_model = whisper.load_model("base")
-_speech_cancel_event = threading.Event()
 _speech_active_event = threading.Event()
+_speech_lock = threading.Lock()
+_speech_generation = 0
 
 
 def rms(data):
@@ -73,8 +74,11 @@ def transcribe(audio_path):
 
 
 async def speak(text):
+    global _speech_generation
     print(f"🤖 JARVIS: {text}")
-    _speech_cancel_event.clear()
+    with _speech_lock:
+        _speech_generation += 1
+        generation = _speech_generation
     _speech_active_event.set()
     stream = kokoro.create_stream(
         text,
@@ -84,19 +88,28 @@ async def speak(text):
     )
     try:
         async for samples, sample_rate in stream:
-            if _speech_cancel_event.is_set():
+            with _speech_lock:
+                still_current = generation == _speech_generation
+            if not still_current:
                 break
             sd.play(samples, sample_rate)
             sd.wait()
-            if _speech_cancel_event.is_set():
+            with _speech_lock:
+                still_current = generation == _speech_generation
+            if not still_current:
                 break
     finally:
         sd.stop()
-        _speech_active_event.clear()
+        with _speech_lock:
+            if generation == _speech_generation:
+                _speech_active_event.clear()
 
 
 def stop_speaking():
-    _speech_cancel_event.set()
+    global _speech_generation
+    with _speech_lock:
+        _speech_generation += 1
+    _speech_active_event.clear()
     sd.stop()
 
 

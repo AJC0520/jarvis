@@ -61,6 +61,7 @@ def _strip_wake_word(text):
 
 
 def _start_speaking_background(reply):
+    stop_speaking()
     thread = threading.Thread(target=lambda: asyncio.run(speak(reply)), daemon=True)
     thread.start()
     return thread
