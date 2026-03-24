@@ -28,6 +28,7 @@ conversation = [{"role": "system", "content": SYSTEM_PROMPT}]
 INTENTS = {
     "greeting": "A morning greeting or hello (e.g. good morning, hey jarvis, wake up)",
     "weather": "Asking about weather, temperature, or forecast",
+    "news": "Asking for latest headlines, current news, or today's news",
     "lights": "Controlling lights, lamps, brightness, or colors (NOT flights)",
     "calendar_read": "Checking schedule, calendar, agenda, or upcoming events",
     "calendar_add": "Adding, creating, or scheduling a new event or meeting",
@@ -101,6 +102,19 @@ def ask_ollama_with_intent(user_input, intent):
     elif intent == "weather":
         weather = get_weather()
         user_input = f"{user_input}\n\n[{weather}]"
+    elif intent == "news":
+        news = fetch_news()
+        if news:
+            user_input = (
+                f"{user_input}\n\n"
+                f"[Here are today's news headlines. Read them out naturally as speech, one sentence each, "
+                f"no bullet points, no asterisks, no markdown, no formatting. Just speak them.]\n{news}"
+            )
+        else:
+            user_input = (
+                f"{user_input}\n\n"
+                f"[News fetch failed. Apologize briefly and ask me to try again in a moment.]"
+            )
     elif intent == "calendar_add":
         result = _handle_add_event(user_input)
         user_input = f"{user_input}\n\n[{result}. Confirm briefly what you added.]"
@@ -109,7 +123,7 @@ def ask_ollama_with_intent(user_input, intent):
         user_input = f"{user_input}\n\n[Here is the calendar. Read it out naturally as speech, no bullet points, no formatting.]\n{events}"
     elif intent == "lights":
         action = handle_lights(user_input)
-        user_input = f"{user_input}\n\n[Light action performed: {action}. Confirm briefly what you did.]"
+        user_input = f"{user_input}\n\n[Lighting result: {action}. If this is a status report, answer the question directly. If an action was performed, confirm briefly what you changed.]"
     elif intent == "system":
         status = get_system_status()
         user_input = f"{user_input}\n\n[{status} Report this naturally as speech, no formatting.]"

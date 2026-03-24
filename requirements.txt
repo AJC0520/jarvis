@@ -12,3 +12,5 @@ google-auth-httplib2
 google-auth-oauthlib
 psutil
 opencv-python
+fastapi
+uvicorn

@@ -1,0 +1,1181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>J.A.R.V.I.S.</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@300;400;500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+    <style>
+        @property --border-angle {
+            syntax: '<angle>';
+            initial-value: 0deg;
+            inherits: false;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        :root {
+            --cyan: #00e5ff;
+            --cyan-dim: rgba(0, 229, 255, 0.12);
+            --blue: #0091ea;
+            --green: #00e676;
+            --orange: #ff9100;
+            --bg: #020a14;
+            --panel: rgba(2, 14, 30, 0.72);
+            --text: #c0dff0;
+            --text-dim: #3a5a6a;
+            --border: rgba(0, 180, 220, 0.1);
+            --display: 'Rajdhani', sans-serif;
+            --mono: 'Share Tech Mono', monospace;
+        }
+
+        html, body {
+            width: 100%; height: 100%;
+            overflow: hidden;
+            background: var(--bg);
+            font-family: var(--mono);
+            color: var(--text);
+        }
+
+        canvas#scene { position: fixed; inset: 0; z-index: 0; }
+
+        /* ── Scan line overlay ── */
+        .scanlines {
+            position: fixed; inset: 0;
+            background: repeating-linear-gradient(
+                0deg,
+                transparent,
+                transparent 2px,
+                rgba(0, 229, 255, 0.008) 2px,
+                rgba(0, 229, 255, 0.008) 4px
+            );
+            pointer-events: none;
+            z-index: 1;
+        }
+
+        /* ── UI Overlay ── */
+        #overlay {
+            position: fixed; inset: 0;
+            z-index: 10;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* ── Header ── */
+        #header {
+            padding: 28px 36px 0;
+            display: flex;
+            align-items: baseline;
+            gap: 16px;
+        }
+
+        #header h1 {
+            font-family: var(--display);
+            font-weight: 700;
+            font-size: 26px;
+            letter-spacing: 10px;
+            color: var(--cyan);
+            text-shadow: 0 0 30px rgba(0, 229, 255, 0.4), 0 0 60px rgba(0, 229, 255, 0.15);
+        }
+
+        #header .sub {
+            font-size: 10px;
+            letter-spacing: 4px;
+            color: var(--text-dim);
+            text-transform: uppercase;
+        }
+
+        /* ── Status Bar (top right) ── */
+        #status-row {
+            position: absolute;
+            top: 32px; right: 36px;
+            display: flex; gap: 18px;
+            pointer-events: none;
+        }
+
+        .status-chip {
+            font-family: var(--mono);
+            font-size: 9px;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+            color: var(--text-dim);
+            padding: 4px 10px;
+            border: 1px solid rgba(0, 180, 220, 0.06);
+            border-radius: 2px;
+            display: flex; align-items: center; gap: 6px;
+            transition: all 0.4s ease;
+        }
+
+        .status-chip .dot {
+            width: 5px; height: 5px;
+            border-radius: 50%;
+            background: var(--text-dim);
+            transition: all 0.4s ease;
+        }
+
+        .status-chip.active {
+            color: var(--cyan);
+            border-color: rgba(0, 229, 255, 0.25);
+        }
+
+        .status-chip.active .dot {
+            background: var(--cyan);
+            box-shadow: 0 0 8px var(--cyan);
+        }
+
+        /* ── Chat Panel ── */
+        #chat-panel {
+            position: absolute;
+            right: 28px;
+            top: 72px;
+            bottom: 28px;
+            width: 400px;
+            display: flex;
+            flex-direction: column;
+            pointer-events: auto;
+            background: var(--panel);
+            backdrop-filter: blur(24px);
+            -webkit-backdrop-filter: blur(24px);
+            border: 1px solid var(--border);
+            border-radius: 3px;
+            overflow: hidden;
+        }
+
+        #chat-panel::before {
+            content: '';
+            position: absolute;
+            inset: -1px;
+            border-radius: 3px;
+            padding: 1px;
+            background: conic-gradient(
+                from var(--border-angle, 0deg),
+                transparent 55%,
+                rgba(0, 229, 255, 0.35) 78%,
+                transparent 100%
+            );
+            -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+            -webkit-mask-composite: xor;
+            mask-composite: exclude;
+            animation: spin-border 8s linear infinite;
+            pointer-events: none;
+        }
+
+        @keyframes spin-border { to { --border-angle: 360deg; } }
+
+        /* ── Chat header ── */
+        #chat-header {
+            padding: 14px 18px;
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        #chat-header h2 {
+            font-family: var(--display);
+            font-weight: 600;
+            font-size: 14px;
+            letter-spacing: 4px;
+            text-transform: uppercase;
+            color: var(--cyan);
+        }
+
+        #intent-badge {
+            font-size: 9px;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+            color: var(--green);
+            padding: 2px 8px;
+            border: 1px solid rgba(0, 230, 118, 0.2);
+            border-radius: 2px;
+            opacity: 0;
+            transition: opacity 0.3s ease;
+        }
+
+        #intent-badge.visible { opacity: 1; }
+
+        /* ── Messages ── */
+        #messages {
+            flex: 1;
+            overflow-y: auto;
+            padding: 16px 18px;
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+        }
+
+        #messages::-webkit-scrollbar { width: 3px; }
+        #messages::-webkit-scrollbar-track { background: transparent; }
+        #messages::-webkit-scrollbar-thumb { background: rgba(0, 229, 255, 0.15); border-radius: 2px; }
+
+        .msg {
+            max-width: 92%;
+            animation: msg-in 0.35s ease;
+        }
+
+        @keyframes msg-in {
+            from { opacity: 0; transform: translateY(8px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .msg.user {
+            align-self: flex-end;
+            text-align: right;
+        }
+
+        .msg.assistant {
+            align-self: flex-start;
+        }
+
+        .msg-label {
+            font-size: 9px;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+            margin-bottom: 4px;
+        }
+
+        .msg.user .msg-label { color: var(--blue); }
+        .msg.assistant .msg-label { color: var(--cyan); }
+
+        .msg-body {
+            font-size: 13px;
+            line-height: 1.55;
+            color: var(--text);
+        }
+
+        .msg.user .msg-body {
+            color: rgba(180, 215, 240, 0.85);
+        }
+
+        .msg.assistant .msg-body {
+            border-left: 2px solid rgba(0, 229, 255, 0.2);
+            padding-left: 12px;
+        }
+
+        /* ── Processing indicator ── */
+        #processing {
+            padding: 8px 18px;
+            display: none;
+            align-items: center;
+            gap: 8px;
+            font-size: 10px;
+            letter-spacing: 2px;
+            color: var(--cyan);
+        }
+
+        #processing.active { display: flex; }
+
+        .pulse-bar {
+            display: flex; gap: 3px;
+        }
+
+        .pulse-bar span {
+            width: 3px; height: 12px;
+            background: var(--cyan);
+            opacity: 0.3;
+            animation: pulse-bar 1s ease-in-out infinite;
+        }
+        .pulse-bar span:nth-child(2) { animation-delay: 0.15s; }
+        .pulse-bar span:nth-child(3) { animation-delay: 0.3s; }
+        .pulse-bar span:nth-child(4) { animation-delay: 0.45s; }
+
+        @keyframes pulse-bar {
+            0%, 100% { opacity: 0.15; transform: scaleY(0.6); }
+            50% { opacity: 1; transform: scaleY(1); }
+        }
+
+        /* ── Input ── */
+        #input-area {
+            padding: 14px 18px;
+            border-top: 1px solid var(--border);
+        }
+
+        #input-area form {
+            display: flex; gap: 10px;
+        }
+
+        #mic-level {
+            margin-top: 8px;
+            font-size: 10px;
+            letter-spacing: 2px;
+            color: var(--text-dim);
+            text-transform: uppercase;
+        }
+
+        #user-input {
+            flex: 1;
+            background: rgba(0, 20, 40, 0.5);
+            border: 1px solid rgba(0, 180, 220, 0.08);
+            border-radius: 2px;
+            padding: 10px 14px;
+            font-family: var(--mono);
+            font-size: 13px;
+            color: var(--text);
+            outline: none;
+            transition: border-color 0.3s, box-shadow 0.3s;
+        }
+
+        #user-input::placeholder { color: var(--text-dim); }
+
+        #user-input:focus {
+            border-color: rgba(0, 229, 255, 0.3);
+            box-shadow: 0 0 16px rgba(0, 229, 255, 0.08);
+        }
+
+        #send-btn {
+            background: transparent;
+            border: 1px solid rgba(0, 229, 255, 0.2);
+            color: var(--cyan);
+            font-family: var(--mono);
+            font-size: 10px;
+            letter-spacing: 2px;
+            padding: 10px 16px;
+            cursor: pointer;
+            border-radius: 2px;
+            transition: all 0.3s;
+        }
+
+        #send-btn:hover {
+            background: rgba(0, 229, 255, 0.08);
+            border-color: rgba(0, 229, 255, 0.4);
+            box-shadow: 0 0 12px rgba(0, 229, 255, 0.12);
+        }
+
+        #mic-btn {
+            background: transparent;
+            border: 1px solid rgba(0, 229, 255, 0.2);
+            color: var(--cyan);
+            font-family: var(--mono);
+            font-size: 16px;
+            width: 40px;
+            cursor: pointer;
+            border-radius: 2px;
+            transition: all 0.3s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+        }
+
+        #mic-btn:hover {
+            background: rgba(0, 229, 255, 0.08);
+            border-color: rgba(0, 229, 255, 0.4);
+        }
+
+        #mic-btn.recording {
+            border-color: #ff4444;
+            color: #ff4444;
+            animation: mic-pulse 1s ease-in-out infinite;
+        }
+
+        #mic-btn.recording::after {
+            content: '';
+            position: absolute;
+            inset: -4px;
+            border-radius: 4px;
+            border: 1px solid rgba(255, 68, 68, 0.3);
+            animation: mic-ring 1.5s ease-out infinite;
+        }
+
+        @keyframes mic-pulse {
+            0%, 100% { background: rgba(255, 68, 68, 0.05); }
+            50% { background: rgba(255, 68, 68, 0.15); }
+        }
+
+        @keyframes mic-ring {
+            0% { inset: -4px; opacity: 0.6; }
+            100% { inset: -12px; opacity: 0; }
+        }
+
+        /* ── Left HUD info ── */
+        #hud-left {
+            position: absolute;
+            left: 36px;
+            bottom: 28px;
+            pointer-events: none;
+        }
+
+        .hud-line {
+            font-size: 10px;
+            letter-spacing: 2px;
+            color: var(--text-dim);
+            margin-bottom: 4px;
+        }
+
+        .hud-line span {
+            color: var(--cyan);
+        }
+
+        /* ── Network label ── */
+        #network-label {
+            position: absolute;
+            left: 50%;
+            bottom: 32px;
+            transform: translateX(-70%);
+            text-align: center;
+            pointer-events: none;
+        }
+
+        #network-label .title {
+            font-family: var(--display);
+            font-size: 12px;
+            letter-spacing: 6px;
+            color: rgba(0, 229, 255, 0.25);
+            text-transform: uppercase;
+        }
+
+        #network-state {
+            font-size: 10px;
+            letter-spacing: 3px;
+            color: var(--cyan);
+            margin-top: 4px;
+            opacity: 0;
+            transition: opacity 0.4s;
+        }
+
+        #network-state.visible { opacity: 1; }
+    </style>
+</head>
+<body>
+    <canvas id="scene"></canvas>
+    <div class="scanlines"></div>
+
+    <div id="overlay">
+        <div id="header">
+            <h1>J.A.R.V.I.S.</h1>
+            <span class="sub">Neural Interface v3.1</span>
+        </div>
+
+        <div id="status-row">
+            <div class="status-chip" data-plugin="weather"><span class="dot"></span>Weather</div>
+            <div class="status-chip" data-plugin="lights"><span class="dot"></span>Lights</div>
+            <div class="status-chip" data-plugin="calendar"><span class="dot"></span>Calendar</div>
+            <div class="status-chip" data-plugin="vision"><span class="dot"></span>Vision</div>
+            <div class="status-chip" data-plugin="system"><span class="dot"></span>System</div>
+            <div class="status-chip" data-plugin="search"><span class="dot"></span>Search</div>
+        </div>
+
+        <div id="chat-panel">
+            <div id="chat-header">
+                <h2>Terminal</h2>
+                <span id="intent-badge"></span>
+            </div>
+            <div id="messages">
+                <div class="msg assistant">
+                    <div class="msg-label">JARVIS</div>
+                    <div class="msg-body">Systems online. Awaiting your command, Sir.</div>
+                </div>
+            </div>
+            <div id="processing">
+                <div class="pulse-bar"><span></span><span></span><span></span><span></span></div>
+                PROCESSING
+            </div>
+            <div id="input-area">
+                <form id="input-form">
+                    <input type="text" id="user-input" placeholder="Enter command, Sir..." autocomplete="off">
+                    <button type="submit" id="send-btn">SEND</button>
+                    <button type="button" id="mic-btn" title="Click to speak">&#x1F3A4;</button>
+                </form>
+                <div id="mic-level">Audio level: --</div>
+            </div>
+        </div>
+
+        <div id="hud-left">
+            <div class="hud-line">STATUS <span>ONLINE</span></div>
+            <div class="hud-line">MODEL <span id="hud-model">OLLAMA</span></div>
+            <div class="hud-line">LATENCY <span id="hud-latency">--</span></div>
+        </div>
+
+        <div id="network-label">
+            <div class="title">Transformer Network</div>
+            <div id="network-state"></div>
+        </div>
+    </div>
+
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://cdn.jsdelivr.net/npm/three@0.162.0/build/three.module.js",
+            "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.162.0/examples/jsm/"
+        }
+    }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+        import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+        import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+        import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+        import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+        // ════════════════════════════════════════
+        //  CONFIG
+        // ════════════════════════════════════════
+        const LAYER_DEFS = [
+            { name: 'input',     count: 8,  z: -8,  color: 0x00e5ff, size: 0.16, ringRadius: 2.2 },
+            { name: 'embed',     count: 10, z: -4,  color: 0x00b8d4, size: 0.12, ringRadius: 2.8 },
+            { name: 'attention', count: 16, z:  0,  color: 0x2962ff, size: 0.19, ringRadius: 3.8 },
+            { name: 'ffn',       count: 10, z:  4,  color: 0x1565c0, size: 0.12, ringRadius: 2.8 },
+            { name: 'output',    count: 6,  z:  8,  color: 0x00e676, size: 0.17, ringRadius: 1.8 },
+        ];
+
+        const EDGE_DENSITY = 0.35;
+        const PULSE_POOL_SIZE = 150;
+
+        // ════════════════════════════════════════
+        //  SCENE
+        // ════════════════════════════════════════
+        let scene, camera, renderer, composer, controls;
+        let clock = new THREE.Clock();
+        let networkGroup = new THREE.Group();
+        let nodesData = [];   // { mesh, layer, layerIdx, baseColor, pos }
+        let edgesData = [];   // { fromNode, toNode, layerFrom, layerTo }
+        let edgeLineMesh;
+        let pulsePool = [];
+        let activePulses = [];
+        let ambientParticles;
+
+        // HUD rings
+        let hudRings = [];
+
+        // State
+        let netState = 'idle';
+        let stateTime = 0;
+        let activeLayerIdx = -1;
+
+        function init() {
+            // Renderer
+            const canvas = document.getElementById('scene');
+            renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.0;
+
+            // Scene
+            scene = new THREE.Scene();
+            scene.fog = new THREE.FogExp2(0x020a14, 0.012);
+
+            // Camera
+            camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 200);
+            camera.position.set(8, 5, 14);
+
+            // Controls
+            controls = new OrbitControls(camera, renderer.domElement);
+            controls.autoRotate = true;
+            controls.autoRotateSpeed = 0.4;
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+            controls.minDistance = 8;
+            controls.maxDistance = 35;
+            controls.target.set(0, 0, 0);
+
+            // Lights
+            const ambient = new THREE.AmbientLight(0x0a1a2a, 0.6);
+            scene.add(ambient);
+            const point1 = new THREE.PointLight(0x00e5ff, 1.5, 50);
+            point1.position.set(5, 8, 10);
+            scene.add(point1);
+            const point2 = new THREE.PointLight(0x2962ff, 1.0, 50);
+            point2.position.set(-5, -3, -8);
+            scene.add(point2);
+
+            // Post-processing
+            composer = new EffectComposer(renderer);
+            composer.addPass(new RenderPass(scene, camera));
+            const bloom = new UnrealBloomPass(
+                new THREE.Vector2(window.innerWidth, window.innerHeight),
+                1.4, 0.5, 0.65
+            );
+            composer.addPass(bloom);
+            composer.addPass(new OutputPass());
+
+            scene.add(networkGroup);
+
+            createNodes();
+            createEdges();
+            createPulsePool();
+            createHUDRings();
+            createAmbientParticles();
+
+            window.addEventListener('resize', onResize);
+            animate();
+        }
+
+        // ════════════════════════════════════════
+        //  NODES
+        // ════════════════════════════════════════
+        function createNodes() {
+            const geo = new THREE.SphereGeometry(1, 20, 20);
+
+            LAYER_DEFS.forEach((layer, li) => {
+                for (let i = 0; i < layer.count; i++) {
+                    const angle = (i / layer.count) * Math.PI * 2;
+                    const x = Math.cos(angle) * layer.ringRadius;
+                    const y = Math.sin(angle) * layer.ringRadius;
+                    const z = layer.z;
+
+                    // Slight random offset for organic feel
+                    const jitter = 0.2;
+                    const pos = new THREE.Vector3(
+                        x + (Math.random() - 0.5) * jitter,
+                        y + (Math.random() - 0.5) * jitter,
+                        z + (Math.random() - 0.5) * jitter * 2
+                    );
+
+                    const color = new THREE.Color(layer.color);
+                    const mat = new THREE.MeshStandardMaterial({
+                        color: color.clone().multiplyScalar(0.4),
+                        emissive: color,
+                        emissiveIntensity: 0.3,
+                        metalness: 0.6,
+                        roughness: 0.3,
+                    });
+
+                    const mesh = new THREE.Mesh(geo, mat);
+                    mesh.scale.setScalar(layer.size);
+                    mesh.position.copy(pos);
+                    networkGroup.add(mesh);
+
+                    nodesData.push({
+                        mesh,
+                        layer: layer.name,
+                        layerIdx: li,
+                        baseColor: color.clone(),
+                        baseEmissive: 0.3,
+                        pos: pos.clone(),
+                    });
+                }
+            });
+        }
+
+        // ════════════════════════════════════════
+        //  EDGES
+        // ════════════════════════════════════════
+        function createEdges() {
+            const positions = [];
+            const colors = [];
+
+            for (let li = 0; li < LAYER_DEFS.length - 1; li++) {
+                const fromNodes = nodesData.filter(n => n.layerIdx === li);
+                const toNodes = nodesData.filter(n => n.layerIdx === li + 1);
+
+                for (const fn of fromNodes) {
+                    for (const tn of toNodes) {
+                        if (Math.random() > EDGE_DENSITY) continue;
+
+                        positions.push(fn.pos.x, fn.pos.y, fn.pos.z);
+                        positions.push(tn.pos.x, tn.pos.y, tn.pos.z);
+
+                        const c = new THREE.Color(0x00b8d4);
+                        colors.push(c.r, c.g, c.b);
+                        colors.push(c.r, c.g, c.b);
+
+                        edgesData.push({
+                            fromNode: fn,
+                            toNode: tn,
+                            layerFrom: li,
+                            layerTo: li + 1,
+                        });
+                    }
+                }
+            }
+
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+            geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+
+            const mat = new THREE.LineBasicMaterial({
+                vertexColors: true,
+                transparent: true,
+                opacity: 0.06,
+                blending: THREE.AdditiveBlending,
+            });
+
+            edgeLineMesh = new THREE.LineSegments(geo, mat);
+            networkGroup.add(edgeLineMesh);
+        }
+
+        // ════════════════════════════════════════
+        //  PULSE POOL
+        // ════════════════════════════════════════
+        function createPulsePool() {
+            const geo = new THREE.SphereGeometry(0.06, 8, 8);
+            const mat = new THREE.MeshBasicMaterial({
+                color: 0x00e5ff,
+                transparent: true,
+                opacity: 0.9,
+                blending: THREE.AdditiveBlending,
+            });
+
+            for (let i = 0; i < PULSE_POOL_SIZE; i++) {
+                const mesh = new THREE.Mesh(geo, mat.clone());
+                mesh.visible = false;
+                networkGroup.add(mesh);
+                pulsePool.push(mesh);
+            }
+        }
+
+        function spawnPulse(fromNode, toNode, speed) {
+            const mesh = pulsePool.find(m => !m.visible);
+            if (!mesh) return;
+
+            mesh.visible = true;
+            mesh.material.color.copy(fromNode.baseColor);
+            mesh.position.copy(fromNode.pos);
+
+            activePulses.push({
+                mesh,
+                from: fromNode.pos.clone(),
+                to: toNode.pos.clone(),
+                progress: 0,
+                speed: speed || (0.4 + Math.random() * 0.6),
+            });
+        }
+
+        function spawnRandomIdlePulse() {
+            if (edgesData.length === 0) return;
+            const edge = edgesData[Math.floor(Math.random() * edgesData.length)];
+            spawnPulse(edge.fromNode, edge.toNode, 0.3 + Math.random() * 0.3);
+        }
+
+        function spawnLayerCascade(fromLayerIdx) {
+            const edges = edgesData.filter(e => e.layerFrom === fromLayerIdx);
+            const count = Math.min(edges.length, 8 + Math.floor(Math.random() * 6));
+            const shuffled = edges.sort(() => Math.random() - 0.5).slice(0, count);
+            for (const edge of shuffled) {
+                spawnPulse(edge.fromNode, edge.toNode, 0.6 + Math.random() * 0.8);
+            }
+        }
+
+        // ════════════════════════════════════════
+        //  HUD RINGS
+        // ════════════════════════════════════════
+        function createHUDRings() {
+            const configs = [
+                { radius: 5.5, tube: 0.008, color: 0x00e5ff, rotSpeed: { x: 0.0003, y: 0.0007, z: 0 } },
+                { radius: 6.2, tube: 0.005, color: 0x0091ea, rotSpeed: { x: 0, y: -0.0005, z: 0.0004 } },
+                { radius: 7.0, tube: 0.004, color: 0x00e5ff, rotSpeed: { x: 0.0002, y: 0.0003, z: -0.0003 } },
+            ];
+
+            for (const cfg of configs) {
+                const geo = new THREE.TorusGeometry(cfg.radius, cfg.tube, 8, 128);
+                const mat = new THREE.MeshBasicMaterial({
+                    color: cfg.color,
+                    transparent: true,
+                    opacity: 0.12,
+                    blending: THREE.AdditiveBlending,
+                });
+                const ring = new THREE.Mesh(geo, mat);
+                ring.rotation.x = Math.random() * Math.PI;
+                ring.rotation.y = Math.random() * Math.PI;
+                ring.userData.rotSpeed = cfg.rotSpeed;
+                networkGroup.add(ring);
+                hudRings.push(ring);
+            }
+        }
+
+        // ════════════════════════════════════════
+        //  AMBIENT PARTICLES
+        // ════════════════════════════════════════
+        function createAmbientParticles() {
+            const count = 600;
+            const positions = new Float32Array(count * 3);
+            const colors = new Float32Array(count * 3);
+
+            for (let i = 0; i < count; i++) {
+                positions[i * 3]     = (Math.random() - 0.5) * 60;
+                positions[i * 3 + 1] = (Math.random() - 0.5) * 60;
+                positions[i * 3 + 2] = (Math.random() - 0.5) * 60;
+
+                const c = new THREE.Color().setHSL(0.52 + Math.random() * 0.08, 0.8, 0.4 + Math.random() * 0.3);
+                colors[i * 3]     = c.r;
+                colors[i * 3 + 1] = c.g;
+                colors[i * 3 + 2] = c.b;
+            }
+
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+            geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+
+            const mat = new THREE.PointsMaterial({
+                size: 0.06,
+                vertexColors: true,
+                transparent: true,
+                opacity: 0.35,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false,
+            });
+
+            ambientParticles = new THREE.Points(geo, mat);
+            scene.add(ambientParticles);
+        }
+
+        // ════════════════════════════════════════
+        //  NETWORK STATE
+        // ════════════════════════════════════════
+        function setNetworkState(state) {
+            netState = state;
+            stateTime = 0;
+            activeLayerIdx = 0;
+
+            const label = document.getElementById('network-state');
+            if (state === 'processing') {
+                label.textContent = 'PROCESSING';
+                label.classList.add('visible');
+                edgeLineMesh.material.opacity = 0.15;
+            } else if (state === 'responding') {
+                label.textContent = 'RESPONSE';
+                label.classList.add('visible');
+            } else {
+                label.classList.remove('visible');
+                edgeLineMesh.material.opacity = 0.06;
+            }
+        }
+
+        // ════════════════════════════════════════
+        //  ANIMATE
+        // ════════════════════════════════════════
+        let idlePulseTimer = 0;
+        let cascadeTimer = 0;
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const delta = clock.getDelta();
+            const elapsed = clock.getElapsedTime();
+            stateTime += delta;
+
+            controls.update();
+
+            // ── Rotate HUD rings ──
+            for (const ring of hudRings) {
+                const s = ring.userData.rotSpeed;
+                ring.rotation.x += s.x;
+                ring.rotation.y += s.y;
+                ring.rotation.z += s.z;
+            }
+
+            // ── Ambient particles drift ──
+            if (ambientParticles) {
+                ambientParticles.rotation.y += 0.00008;
+                ambientParticles.rotation.x += 0.00003;
+            }
+
+            // ── Node breathing ──
+            for (const nd of nodesData) {
+                const breathe = 0.3 + Math.sin(elapsed * 1.2 + nd.pos.x * 2) * 0.1;
+                let targetEmissive = breathe;
+
+                if (netState === 'processing') {
+                    if (nd.layerIdx === activeLayerIdx) {
+                        targetEmissive = 1.2;
+                    } else if (nd.layerIdx < activeLayerIdx) {
+                        targetEmissive = 0.5;
+                    }
+                } else if (netState === 'responding') {
+                    if (nd.layerIdx === LAYER_DEFS.length - 1) {
+                        targetEmissive = 1.5 * Math.max(0, 1 - stateTime);
+                    }
+                }
+
+                nd.mesh.material.emissiveIntensity +=
+                    (targetEmissive - nd.mesh.material.emissiveIntensity) * delta * 4;
+            }
+
+            // ── Idle pulses ──
+            if (netState === 'idle') {
+                idlePulseTimer += delta;
+                if (idlePulseTimer > 0.6) {
+                    idlePulseTimer = 0;
+                    spawnRandomIdlePulse();
+                }
+            }
+
+            // ── Processing cascade ──
+            if (netState === 'processing') {
+                cascadeTimer += delta;
+                if (cascadeTimer > 0.25) {
+                    cascadeTimer = 0;
+                    if (activeLayerIdx < LAYER_DEFS.length - 1) {
+                        spawnLayerCascade(activeLayerIdx);
+                        activeLayerIdx++;
+                    } else {
+                        activeLayerIdx = 0;
+                    }
+                }
+            }
+
+            // ── Responding flash ──
+            if (netState === 'responding' && stateTime > 1.2) {
+                setNetworkState('idle');
+            }
+
+            // ── Update pulses ──
+            for (let i = activePulses.length - 1; i >= 0; i--) {
+                const p = activePulses[i];
+                p.progress += p.speed * delta;
+
+                if (p.progress >= 1) {
+                    p.mesh.visible = false;
+                    activePulses.splice(i, 1);
+                } else {
+                    p.mesh.position.lerpVectors(p.from, p.to, p.progress);
+                    p.mesh.material.opacity = Math.sin(p.progress * Math.PI) * 0.9;
+                    const s = 0.8 + Math.sin(p.progress * Math.PI) * 0.5;
+                    p.mesh.scale.setScalar(s);
+                }
+            }
+
+            composer.render();
+        }
+
+        function onResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            composer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        // ════════════════════════════════════════
+        //  WEBSOCKET & CHAT
+        // ════════════════════════════════════════
+        const messagesEl = document.getElementById('messages');
+        const processingEl = document.getElementById('processing');
+        const intentBadge = document.getElementById('intent-badge');
+        const form = document.getElementById('input-form');
+        const input = document.getElementById('user-input');
+        const latencyEl = document.getElementById('hud-latency');
+
+        let ws;
+        let sendTime = 0;
+
+        const INTENT_TO_PLUGIN = {
+            weather: 'weather',
+            lights: 'lights',
+            calendar_read: 'calendar',
+            calendar_add: 'calendar',
+            vision: 'vision',
+            system: 'system',
+            search: 'search',
+        };
+
+        function connectWS() {
+            const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+            ws = new WebSocket(`${proto}://${location.host}/ws`);
+
+            ws.onopen = () => console.log('WS connected');
+
+            ws.onmessage = (e) => {
+                if (typeof e.data !== 'string') return;
+                const msg = JSON.parse(e.data);
+
+                if (msg.type === 'processing') {
+                    if (msg.active) {
+                        processingEl.classList.add('active');
+                        setNetworkState('processing');
+                    } else {
+                        processingEl.classList.remove('active');
+                        setNetworkState('responding');
+                        const elapsed = ((Date.now() - sendTime) / 1000).toFixed(1);
+                        latencyEl.textContent = elapsed + 's';
+                    }
+                }
+
+                if (msg.type === 'intent') {
+                    intentBadge.textContent = msg.intent.toUpperCase();
+                    intentBadge.classList.add('visible');
+                    setTimeout(() => intentBadge.classList.remove('visible'), 3000);
+
+                    // Activate plugin chip
+                    const pluginKey = INTENT_TO_PLUGIN[msg.intent];
+                    if (pluginKey) activateChip(pluginKey);
+                }
+
+                if (msg.type === 'transcription') {
+                    addMessage(msg.text, 'user');
+                }
+
+                if (msg.type === 'response') {
+                    addMessage(msg.text, 'assistant');
+                }
+            };
+
+            ws.onclose = () => {
+                console.log('WS closed, reconnecting in 3s...');
+                setTimeout(connectWS, 3000);
+            };
+        }
+
+        function addMessage(text, role) {
+            const div = document.createElement('div');
+            div.className = `msg ${role}`;
+            div.innerHTML = `
+                <div class="msg-label">${role === 'user' ? 'YOU' : 'JARVIS'}</div>
+                <div class="msg-body">${escapeHtml(text)}</div>
+            `;
+            messagesEl.appendChild(div);
+            messagesEl.scrollTop = messagesEl.scrollHeight;
+        }
+
+        function escapeHtml(text) {
+            const d = document.createElement('div');
+            d.textContent = text;
+            return d.innerHTML;
+        }
+
+        function activateChip(plugin) {
+            document.querySelectorAll('.status-chip').forEach(c => c.classList.remove('active'));
+            const chip = document.querySelector(`.status-chip[data-plugin="${plugin}"]`);
+            if (chip) {
+                chip.classList.add('active');
+                setTimeout(() => chip.classList.remove('active'), 5000);
+            }
+        }
+
+        form.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const text = input.value.trim();
+            if (!text || !ws || ws.readyState !== WebSocket.OPEN) return;
+
+            addMessage(text, 'user');
+            ws.send(JSON.stringify({ text }));
+            sendTime = Date.now();
+            input.value = '';
+        });
+
+        // ════════════════════════════════════════
+        //  VOICE INPUT
+        // ════════════════════════════════════════
+        const micBtn = document.getElementById('mic-btn');
+        const micLevelEl = document.getElementById('mic-level');
+        let mediaRecorder = null;
+        let audioChunks = [];
+        let isRecording = false;
+        let audioContext = null;
+        let analyserNode = null;
+        let micSourceNode = null;
+        let micDataArray = null;
+        let micAnimationId = 0;
+
+        function updateMicLevel() {
+            if (!analyserNode || !micDataArray || !micLevelEl) return;
+
+            analyserNode.getByteTimeDomainData(micDataArray);
+            let sumSquares = 0;
+
+            for (let i = 0; i < micDataArray.length; i++) {
+                const normalized = (micDataArray[i] - 128) / 128;
+                sumSquares += normalized * normalized;
+            }
+
+            const rms = Math.sqrt(sumSquares / micDataArray.length);
+            const level = Math.min(100, Math.round(rms * 220));
+            micLevelEl.textContent = `Audio level: ${level}`;
+            micAnimationId = requestAnimationFrame(updateMicLevel);
+        }
+
+        async function startMicMeter(stream) {
+            if (!audioContext || audioContext.state === 'closed') {
+                audioContext = new window.AudioContext();
+            }
+
+            if (audioContext.state === 'suspended') {
+                await audioContext.resume();
+            }
+
+            analyserNode = audioContext.createAnalyser();
+            analyserNode.fftSize = 1024;
+            micDataArray = new Uint8Array(analyserNode.fftSize);
+            micSourceNode = audioContext.createMediaStreamSource(stream);
+            micSourceNode.connect(analyserNode);
+
+            if (micAnimationId) {
+                cancelAnimationFrame(micAnimationId);
+            }
+            updateMicLevel();
+        }
+
+        function stopMicMeter() {
+            if (micAnimationId) {
+                cancelAnimationFrame(micAnimationId);
+                micAnimationId = 0;
+            }
+
+            if (micSourceNode) {
+                micSourceNode.disconnect();
+                micSourceNode = null;
+            }
+
+            analyserNode = null;
+            micDataArray = null;
+
+            if (micLevelEl) {
+                micLevelEl.textContent = 'Audio level: --';
+            }
+        }
+
+        micBtn.addEventListener('click', async () => {
+            if (isRecording) {
+                stopRecording();
+            } else {
+                await startRecording();
+            }
+        });
+
+        async function startRecording() {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                await startMicMeter(stream);
+                mediaRecorder = new MediaRecorder(stream, { mimeType: 'audio/webm;codecs=opus' });
+                audioChunks = [];
+
+                mediaRecorder.ondataavailable = (e) => {
+                    if (e.data.size > 0) audioChunks.push(e.data);
+                };
+
+                mediaRecorder.onstop = () => {
+                    stopMicMeter();
+                    stream.getTracks().forEach(t => t.stop());
+                    const blob = new Blob(audioChunks, { type: 'audio/webm' });
+                    sendAudio(blob);
+                };
+
+                mediaRecorder.start();
+                isRecording = true;
+                micBtn.classList.add('recording');
+            } catch (err) {
+                stopMicMeter();
+                console.error('Mic access denied:', err);
+            }
+        }
+
+        function stopRecording() {
+            if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+                mediaRecorder.stop();
+            }
+            isRecording = false;
+            micBtn.classList.remove('recording');
+            stopMicMeter();
+        }
+
+        function sendAudio(blob) {
+            if (!ws || ws.readyState !== WebSocket.OPEN) return;
+            sendTime = Date.now();
+            processingEl.classList.add('active');
+            setNetworkState('processing');
+            ws.send(blob);
+        }
+
+        // ════════════════════════════════════════
+        //  BOOT
+        // ════════════════════════════════════════
+        init();
+        connectWS();
+        input.focus();
+    </script>
+</body>
+</html>

@@ -23,6 +23,35 @@ def needs_lights(text):
     return any(re.search(kw, lower) for kw in LIGHT_KEYWORDS)
 
 
+def _is_status_query(text):
+    lower = text.lower()
+    question_markers = [
+        "are there",
+        "which",
+        "what",
+        "status",
+        "currently",
+        "is any",
+        "do i have",
+    ]
+    state_terms = ["on", "off", "turned on", "turned off"]
+    return any(marker in lower for marker in question_markers) and any(term in lower for term in state_terms)
+
+
+def _lights_status_summary(lights):
+    on_lights = [name for name, light in lights.items() if getattr(light, "on", False)]
+    off_lights = [name for name, light in lights.items() if not getattr(light, "on", False)]
+
+    if on_lights:
+        on_list = ", ".join(on_lights)
+        return f"Yes. The following lights are on: {on_list}."
+
+    if off_lights:
+        return "No. All lights are currently off."
+
+    return "I could not read the current light states."
+
+
 def parse_light_command(text, light_names):
     colors = list(HUE_COLORS.keys())
     prompt = f"""The user said: "{text}"
@@ -56,6 +85,11 @@ def handle_lights(text):
     lights = hue.get_light_objects('name')
     light_names = list(lights.keys())
     print(f"💡 Available lights: {light_names}")
+
+    if _is_status_query(text):
+        status = _lights_status_summary(lights)
+        print(f"💡 Status query: {status}")
+        return status
 
     actions = parse_light_command(text, light_names)
     print(f"💡 Actions: {actions}")
