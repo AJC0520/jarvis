@@ -137,6 +137,15 @@
 
         #status-text.active { color: var(--cyan); }
 
+        #mode-hint {
+            margin-top: 8px;
+            font-size: 8px;
+            letter-spacing: 3px;
+            color: var(--text-dim);
+            opacity: 0.5;
+            text-transform: uppercase;
+        }
+
         /* ── Terminal toggle ── */
         #terminal-toggle {
             position: fixed;
@@ -375,6 +384,7 @@
             </svg>
         </button>
         <div id="status-text">STANDBY</div>
+        <div id="mode-hint"></div>
     </div>
 
     <button id="terminal-toggle" aria-label="Toggle terminal">
@@ -750,6 +760,11 @@
             if (msg.type === 'response') {
                 addMessage(msg.text, 'assistant');
             }
+
+            if (msg.type === 'config') {
+                voiceMode = msg.voice_mode;
+                updateVoiceModeHint();
+            }
         };
 
         ws.onclose = () => {
@@ -788,16 +803,62 @@
     });
 
     // ═══════════════════════════════════════════
-    //  VOICE INPUT (Push to Talk)
+    //  VOICE INPUT
+    //  voiceMode: "ptt"       → hold button / spacebar to record, release to send
+    //             "wake_word" → click to toggle recording on/off
     // ═══════════════════════════════════════════
     const talkBtn = document.getElementById('talk-btn');
+    const modeHint = document.getElementById('mode-hint');
     let mediaRecorder = null;
     let audioChunks = [];
     let isRecording = false;
+    let voiceMode = 'wake_word'; // updated via config message from server
 
+    function updateVoiceModeHint() {
+        if (voiceMode === 'ptt') {
+            modeHint.textContent = 'HOLD  SPACE  OR  BUTTON';
+        } else {
+            modeHint.textContent = 'CLICK  TO  SPEAK';
+        }
+    }
+    updateVoiceModeHint();
+
+    // ── PTT: hold button ──
+    talkBtn.addEventListener('mousedown', async (e) => {
+        if (voiceMode !== 'ptt') return;
+        e.preventDefault();
+        if (!isRecording) await startRecording();
+    });
+    talkBtn.addEventListener('mouseup', () => {
+        if (voiceMode !== 'ptt') return;
+        if (isRecording) stopRecording();
+    });
+    talkBtn.addEventListener('mouseleave', () => {
+        if (voiceMode !== 'ptt') return;
+        if (isRecording) stopRecording();
+    });
+
+    // ── Toggle: click for wake_word mode ──
     talkBtn.addEventListener('click', async () => {
+        if (voiceMode !== 'wake_word') return;
         if (isRecording) { stopRecording(); }
         else { await startRecording(); }
+    });
+
+    // ── PTT: spacebar ──
+    document.addEventListener('keydown', async (e) => {
+        if (voiceMode !== 'ptt') return;
+        if (e.code !== 'Space') return;
+        // Ignore if focus is in the text input
+        if (document.activeElement === textInput) return;
+        e.preventDefault();
+        if (!isRecording) await startRecording();
+    });
+    document.addEventListener('keyup', (e) => {
+        if (voiceMode !== 'ptt') return;
+        if (e.code !== 'Space') return;
+        if (document.activeElement === textInput) return;
+        if (isRecording) stopRecording();
     });
 
     async function startRecording() {

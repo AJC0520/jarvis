@@ -13,7 +13,11 @@
       "Bash(curl -k -L -o kokoro-v1.0.onnx \"https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx\")",
       "Bash(curl -k -L -o voices-v1.0.bin \"https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin\")",
       "Bash(.venv/Scripts/pip install:*)",
-      "Bash(ffmpeg -version)"
+      "Bash(ffmpeg -version)",
+      "Bash(ollama pull:*)",
+      "Bash(.venv/Scripts/python -c \"import openwakeword; print\\(openwakeword.__version__\\); from openwakeword.model import Model; m=Model\\(\\); print\\(''''Available models:'''', list\\(m.models.keys\\(\\)\\) if hasattr\\(m,''''models''''\\) else ''''loaded''''\\)\")",
+      "Bash(.venv/Scripts/python -c \":*)",
+      "Bash(.venv/Scripts/python -c \"from openwakeword.utils import download_models; download_models\\(\\)\")"
     ]
   }
 }
